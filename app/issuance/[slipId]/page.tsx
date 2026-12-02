@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import { canCheckSlip, slipById } from "../../../modules/db/lending.ts";
-import { canReceive, deriveIssuanceStatus } from "../../../modules/lending/rules.ts";
+import { deriveIssuanceStatus } from "../../../modules/lending/rules.ts";
 import { personAtDesk } from "../../session.ts";
-import { ruleInWords, statusInWords, whenInWords } from "../../words.ts";
+import { statusInWords, whenInWords } from "../../words.ts";
 import { IssuanceRecord } from "../record.tsx";
 
 export async function generateMetadata({
@@ -26,14 +26,7 @@ export default async function IssuancePage({
 
   const statusKey = deriveIssuanceStatus(slip.lines);
   const hasOpenLines = slip.lines.some((line) => !line.returned);
-  const receiveDecision = canReceive(slip.issuerId, person.id, person.office ?? "");
   const canCheck = hasOpenLines && canCheckSlip(person, slip);
-  const blocked =
-    hasOpenLines &&
-    !receiveDecision.ok &&
-    receiveDecision.reason === "receiver must differ from issuer"
-      ? ruleInWords(receiveDecision.reason)
-      : null;
 
   return (
     <IssuanceRecord
@@ -53,6 +46,9 @@ export default async function IssuancePage({
         sticker: line.sticker,
         name: line.unitName,
         left: line.conditionAtIssue,
+        addedAt: line.issuedAt,
+        addedLabel: line.issuedAt ? whenInWords(line.issuedAt) : null,
+        addedBy: line.issuedByName,
         returned: line.returned,
         back: line.conditionAtReturn,
         returnedAt: line.returnedAt,
@@ -61,7 +57,6 @@ export default async function IssuancePage({
         note: line.returnNote,
       }))}
       canCheck={canCheck}
-      blocked={blocked}
     />
   );
 }

@@ -1,10 +1,9 @@
 import { can } from '../identity/permissions.ts';
+import { canIssue, type Availability } from '../inventory/rules.ts';
 
 export type IssuanceStatus = 'issued' | 'partially_returned' | 'returned';
 
 export type RuleDecision = { ok: true } | { ok: false; reason: string };
-
-const TECHNICAL_OFFICER = 'technical_officer';
 
 export function deriveIssuanceStatus(
   lines: { returned: boolean }[],
@@ -32,25 +31,20 @@ export function deriveIssuanceStatus(
 }
 
 export function canReceive(
-  issuerPersonId: string,
-  receiverPersonId: string,
+  _issuerPersonId: string,
+  _receiverPersonId: string,
   receiverOffice: string,
 ): RuleDecision {
-  if (receiverOffice !== TECHNICAL_OFFICER) {
+  if (!can(receiverOffice, 'receive')) {
     return { ok: false, reason: 'receiver office must be technical_officer' };
   }
-
-  if (receiverPersonId === issuerPersonId) {
-    return { ok: false, reason: 'receiver must differ from issuer' };
-  }
-
   return { ok: true };
 }
 
 export function canConfirmIssue(input: {
   office: string;
   hasCurrentHead: boolean;
-  units: { availability: string }[];
+  units: { availability: Availability }[];
 }): RuleDecision {
   if (!can(input.office, 'issue')) {
     return { ok: false, reason: 'office cannot issue' };
@@ -60,12 +54,16 @@ export function canConfirmIssue(input: {
     return { ok: false, reason: 'hasCurrentHead must be true' };
   }
 
-  if (input.units.length === 0) {
+  return canIssueSelection(input.units);
+}
+
+export function canIssueSelection(units: { availability: Availability }[]): RuleDecision {
+  if (units.length === 0) {
     return { ok: false, reason: 'at least one unit is required' };
   }
 
-  for (const unit of input.units) {
-    if (unit.availability !== 'in_room') {
+  for (const unit of units) {
+    if (!canIssue(unit.availability)) {
       return { ok: false, reason: 'every unit availability must be in_room' };
     }
   }

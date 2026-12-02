@@ -37,7 +37,10 @@ export default async function EventReportPage({ searchParams }: { searchParams: 
         <ReportHeader title="Reports by event" current={path} />
         <section className="report-subject" aria-label="Selected event">
           <div><h2>{event.name}</h2><p><ReportTime value={event.startsAt} /></p></div>
-          <Link href={reportHref(path, directory)}>Back to events</Link>
+          <div className="report-subject-actions">
+            <Link href={`/event/${event.id}`}>Open event</Link>
+            <Link href={reportHref(path, directory)}>Back to events</Link>
+          </div>
         </section>
         <ReportFilters path={path} title="Filter issuances" clear={department || status ? reportHref(path, context) : undefined}>
           {Object.entries(context).map(([key, value]) => value && <input key={key} type="hidden" name={key} value={value} />)}

@@ -25,8 +25,6 @@ export function ruleInWords(reason: string): string {
       return "Take at least one unit that is in the room.";
     case "every unit availability must be in_room":
       return "Every unit on the issuance has to be in the room.";
-    case "receiver must differ from issuer":
-      return "Another technical officer must receive the units you issued.";
     case "receiver office must be technical_officer":
       return "Only a technical officer can receive units.";
     case "event choice is required":
@@ -63,6 +61,20 @@ export function ruleInWords(reason: string): string {
       return "Only this department's head can add a name.";
     case "event time is required":
       return "Give the event a date and a time.";
+    case "event name is required":
+      return "Give the event a name.";
+    case "event editing is closed":
+      return "Only the president or a technical officer can edit this event.";
+    case "event start follows its end":
+      return "Choose a start time before the event ends.";
+    case "event is unavailable":
+      return "This event is no longer available.";
+    case "issuance is unavailable":
+      return "This issuance is no longer available for this event.";
+    case "unit already on issuance":
+      return "One of these units already appears on this issuance.";
+    case "equipment category is required":
+      return "Choose an equipment category from the list.";
     case "person name is required":
       return "Give the person a name.";
     case "registration is required":

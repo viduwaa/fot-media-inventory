@@ -40,12 +40,12 @@ export default async function AddUnitPage({
         </label>
         <label className="field">
           <span>Category</span>
-          <input name="category" required list="categories" />
-          <datalist id="categories">
+          <select name="category" required defaultValue="">
+            <option value="" disabled>Choose a category</option>
             {categoryList.map((category) => (
-              <option key={category} value={category} />
+              <option key={category}>{category}</option>
             ))}
-          </datalist>
+          </select>
         </label>
         <label className="field">
           <span>Manufacturer serial</span>

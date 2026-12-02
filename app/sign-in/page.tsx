@@ -1,5 +1,8 @@
-import { signIn } from "../desk.ts";
-import { ruleInWords } from "../words.ts";
+import { redirect } from "next/navigation";
+import { MediaLogo } from "../brand.tsx";
+import { currentPerson } from "../session.ts";
+import { SignInForm } from "./form.tsx";
+import "./sign-in.css";
 
 export const metadata = {
   title: "Sign in",
@@ -10,35 +13,22 @@ export default async function SignInPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const { error } = await searchParams;
+  const [person, { error }] = await Promise.all([currentPerson(), searchParams]);
+  if (person) redirect("/board");
 
   return (
     <div className="auth-content">
-      <header className="work-header">
-        <div>
-          <h1>Who is at the desk</h1>
-          <p className="lead">
-            Sign in with your name, registration number, or email, then your password.
-          </p>
-        </div>
+      <header className="auth-brand">
+        <div className="auth-brand-mark"><MediaLogo /></div>
+        <h1>FOT Media <span>Inventory System</span></h1>
+        <p>Faculty of Technology</p>
       </header>
-      <section className="work-panel" aria-labelledby="sign-in-heading">
-        <h2 id="sign-in-heading">Sign in</h2>
-        {error && <p className="note" role="alert">{ruleInWords(error)}</p>}
-        <form action={signIn}>
-          <label className="field">
-            <span>Name, registration number, or email</span>
-            <input name="login" required autoComplete="username" />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input name="password" type="password" required autoComplete="current-password" />
-          </label>
-          <button className="primary" type="submit">Sign in</button>
-        </form>
-        <p className="note">
-          Ask the president or vice president if your account does not have a password yet.
-        </p>
+      <section className="auth-signin" aria-labelledby="sign-in-heading">
+        <div className="auth-signin-inner">
+          <h2 id="sign-in-heading">Sign in</h2>
+          <SignInForm key={error} failed={error === "sign-in failed"} />
+          <p className="auth-help">Need a password? Ask the president or vice president.</p>
+        </div>
       </section>
     </div>
   );

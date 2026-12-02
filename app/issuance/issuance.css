@@ -79,18 +79,6 @@
 }
 .issuance-note p { white-space: pre-line; overflow-wrap: anywhere; }
 
-.issuance-blocked {
-  margin-top: 1rem;
-  padding: .75rem clamp(.75rem, 2vw, 1.25rem);
-  border: 1px solid var(--cage-line);
-  border-inline-start: 3px solid var(--cage-amber);
-  border-radius: var(--cage-radius);
-  background: var(--cage-amber-wash);
-  color: var(--cage-amber);
-  font-size: .9375rem;
-  overflow-wrap: anywhere;
-}
-
 .issuance-out-tag {
   padding: .25rem .875rem .25rem .625rem;
   background: var(--cage-tape);

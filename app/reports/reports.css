@@ -61,7 +61,7 @@
 .report-search-field, .report-filter-actions { grid-column: 1 / -1; }
 .report-filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .625rem; }
 .report-filter-actions .primary { margin: 0; }
-.report-filter-actions a, .report-subject > a {
+.report-filter-actions a, .report-subject > a, .report-subject-actions a {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
@@ -78,6 +78,7 @@
 }
 .report-subject { border-inline-start: .25rem solid var(--cage-green); overflow-wrap: anywhere; }
 .report-subject p { color: var(--cage-muted); margin-top: .125rem; }
+.report-subject-actions { display: flex; gap: .5rem 1rem; flex-wrap: wrap; }
 .report-results-header > p {
   padding: .25rem .625rem;
   border-radius: .25rem;

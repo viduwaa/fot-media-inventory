@@ -18,6 +18,12 @@ const paths = {
   drone: "M9 10h6v4H9zm0 0L6 6m9 4 3-4m-9 8-3 4m9-4 3 4M3 6h5m8 0h5M3 18h5m8 0h5",
   tool: "m14 7 3 3 3-3a5 5 0 0 1-6.8 6.3L7 19.5 4.5 17l6.2-6.2A5 5 0 0 1 17 4z",
   people: "M9 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1m1-13a3 3 0 0 1 0 6m1 2a4 4 0 0 1 4 4v1",
+  settings: "M4 7h16M4 17h16M8 4v6m8 4v6",
+  signOut: "M10 5H5v14h5m4-11 4 4-4 4m-5-4h10",
+  lock: "M7 11h10v9H7zm2 0V7a3 3 0 0 1 6 0v4m-3 3v2",
+  eye: "M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6ZM14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+  eyeOff: "m3 3 18 18M10 6.25A10 10 0 0 1 12 6c6 0 9.5 6 9.5 6a15 15 0 0 1-2.5 3.1M6.2 7.9A16 16 0 0 0 2.5 12s3.5 6 9.5 6a10 10 0 0 0 4-.8",
+  check: "m5 12 4 4L19 6",
 } as const;
 
 export function RoomIcon({ name }: { name: keyof typeof paths }) {

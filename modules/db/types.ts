@@ -30,6 +30,8 @@ export type SlipLine = {
   unitName: string;
   returned: boolean;
   conditionAtIssue: "good" | "has_issues" | null;
+  issuedAt: string | null;
+  issuedByName: string;
   conditionAtReturn: "good" | "has_issues" | null;
   returnNote: string | null;
   receivedById: string | null;
@@ -82,8 +84,11 @@ export type IssueDraft = {
   newEventName: string;
   newEventStarts: string;
   attendanceIds: string[];
-  units: { sticker: string; condition: "good" | "has_issues" }[];
+  units: IssueSelection[];
+  note: string;
 };
+
+export type IssueSelection = { sticker: string; condition: "good" | "has_issues" };
 
 export type ReturnMark = {
   sticker: string;

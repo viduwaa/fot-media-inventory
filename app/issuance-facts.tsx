@@ -10,6 +10,7 @@ export function IssuanceFacts({
   eventName,
   eventId,
   attendance,
+  note,
 }: {
   slipId: string;
   department: string;
@@ -20,6 +21,7 @@ export function IssuanceFacts({
   eventName: string | null;
   eventId: string | null;
   attendance: string;
+  note: string;
 }) {
   return (
     <section className="receive-facts" aria-label="Issuance details">
@@ -35,6 +37,12 @@ export function IssuanceFacts({
         <div><dt>Issued by</dt><dd>{issuer}</dd></div>
         <div><dt>Issued</dt><dd><time dateTime={issuedAt}>{issuedLabel}</time></dd></div>
       </dl>
+      {note && (
+        <div className="receive-issuance-note">
+          <strong>Issuance note</strong>
+          <p>{note}</p>
+        </div>
+      )}
       <details className="receive-attendance">
         <summary>Attendance</summary>
         <p>{attendance}</p>

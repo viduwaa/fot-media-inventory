@@ -12,7 +12,7 @@ See [Flight-case UI rollout](UI-ROLLOUT.md) for each screen's update and verific
 
 **Check.** Issue and receive end on a summary. Confirm is the only lending write. Change returns to the earlier step with the answers kept.
 
-**Separation.** Only a technical officer can receive a slip, and the receiver must be a different person from the issuer. The receive screen enforces both checks and leaves blocked lines open.
+**Returns.** Only a technical officer can receive a slip. A technical officer can receive gear they issued. Each return records who received the unit.
 
 **Head.** A new slip is accountable to the department's current head. There is no step that picks a member as the borrower.
 
@@ -22,23 +22,27 @@ See [Flight-case UI rollout](UI-ROLLOUT.md) for each screen's update and verific
 
 ## Roles
 
-| Office | Issue and receive | Edit units | Read and reports | Accounts and appoint head | Own department members |
-| --- | --- | --- | --- | --- | --- |
-| technical officer | yes, and cannot receive their own slip | yes | yes | no | no |
-| president | issue only | no | yes | yes | no |
-| vice president | no | no | yes | yes | no |
-| department head | no | no | yes | no | yes |
-| board member | no | no | yes | no | no |
+| Office | Issue and receive | Edit events and add issued units | Edit units | Read and reports | Accounts and appoint head | Own department members |
+| --- | --- | --- | --- | --- | --- | --- |
+| technical officer | yes | yes | yes | yes | no | no |
+| president | issue only | yes | no | yes | yes | no |
+| vice president | no | no | no | yes | yes | no |
+| department head | no | no | no | yes | no | yes |
+| board member | no | no | no | yes | no | no |
 
 Members do not sign in.
 
 ## Sign in — `S-signin`
 
-Name or registration number, then password. The same screen lists each demo account, and one click opens that desk. A failed sign-in leaves the password field empty and does not say which part was wrong.
-
-After sign-in, the person can change their password. The desk stores a hash and does not show the password again.
+The sign-in screen shows the FOT Media logo and the full system name. Enter a name, registration number, or email and a password. The password is hidden by default and can be revealed from the field. A failed sign-in leaves the password field empty and shows a general error.
 
 Done when the board is open, or the form shows the failure and the password field is empty.
+
+## Settings — `S-settings`
+
+The account controls show the signed-in person's name and role alongside Settings and Sign out. On narrow screens these controls are in the Menu. Settings shows the person's account, appearance preferences, and the password change form. Appearance changes apply immediately and are saved in the current browser.
+
+Done when an officer can change their password, reload with the selected appearance, and sign out to the sign-in screen.
 
 ## Board — `S-board`
 
@@ -50,7 +54,7 @@ Done when a fully returned slip is absent.
 
 ## Inventory — `S-inventory`, `S-inventory-add`, `S-inventory-unit`
 
-List stickers, names, categories, condition, and availability. Search the inventory and combine category, condition, and availability filters. Paginate the matching results and keep the filter context when returning from a unit record. Technical officers see Add, condition, withhold, release, repair, and note. Other offices get the same pages without those commands.
+List stickers, names, equipment categories, condition, and availability. Search the inventory and combine category, condition, and availability filters. Paginate the matching results and keep the filter context when returning from a unit record. Technical officers see Add, category, condition, withhold, release, repair, and note. Other offices get the same pages without those commands.
 
 Add starts availability at `in_room` or `withheld`, never `out`. Manufacturer serial may be blank.
 
@@ -65,8 +69,8 @@ Done when a withheld unit is missing from the issue picker, and a Has issues uni
 | `S-issue-department` | The president or a technical officer picks a department. The current head is shown. No head: stop. |
 | `S-issue-event` | Pick an event, create one, or leave none. |
 | `S-issue-attendance` | Mark people from that roster. |
-| `S-issue-units` | Search `in_room` equipment, select units across searches, and review the selected list. Each selected unit is Good or Has issues. |
-| `S-issue-check` | Review the issuance details and the sticker, name, and condition of each selected unit. Flag unavailable units and keep the rest of the draft when editing. Confirm calls `canConfirmIssue`, then writes the slip, lines, attendance, and sets units `out`. |
+| `S-issue-units` | Search equipment and filter by category. Select in-room units across searches and categories. Show units still out with their open issuance and accountable person. Record the condition of each selected unit and an optional note for the issuance. |
+| `S-issue-check` | Review the note and issuance details, including each unit's sticker, name, and condition. Flag unavailable units, link their open issuances where applicable, and keep the rest of the draft when editing. Confirm calls `canConfirmIssue`, then writes the slip, lines, attendance, and sets units `out`. |
 | `S-issue-done` | Slip id. The board lists it as issued. |
 
 ## Receive
@@ -81,6 +85,10 @@ Done when a withheld unit is missing from the issue picker, and a Has issues uni
 ## Event — `S-event`
 
 Groups each departmental issuance: head, issuer, attendance, stickers, both condition snapshots. The event shows its date and time. Each slip shows when it was issued. Each returned line shows when it came back. Adding a name inserts attendance only.
+
+The technical officer and president can edit the event name and start time and add units to a departmental issuance, including one whose earlier units have all returned. Use the same equipment picker and require review before confirming. The issuance keeps its original accountable person. Each added loan line records its issuer, issue time, and condition. A sticker already on the slip requires a new issuance for another checkout.
+
+Done when a permitted officer can edit the event or add overlooked in-room units, a concurrent checkout leaves those units on only one slip, and the event shows who added each unit and when.
 
 ## Reports
 

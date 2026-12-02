@@ -1,6 +1,6 @@
 const OFFICES: Record<string, readonly string[]> = {
-  technical_officer: ['issue', 'receive', 'edit_inventory', 'read', 'report'],
-  president: ['issue', 'read', 'report', 'manage_accounts', 'appoint_head', 'add_department'],
+  technical_officer: ['issue', 'receive', 'edit_inventory', 'edit_event', 'read', 'report'],
+  president: ['issue', 'edit_event', 'read', 'report', 'manage_accounts', 'appoint_head', 'add_department'],
   vice_president: ['read', 'report', 'manage_accounts', 'appoint_head'],
   department_head: ['read', 'report', 'add_member', 'correct_attendance'],
   board_member: ['read', 'report'],

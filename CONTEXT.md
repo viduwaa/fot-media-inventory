@@ -1,6 +1,6 @@
 # FOT Media inventory
 
-The Faculty of Technology Media unit lends its own gear to its own departments for shoots, streams, and events. A technical officer receives the gear back and must be a different person from the issuer.
+The Faculty of Technology Media unit lends its own gear to its own departments for shoots, streams, and events. A technical officer receives the gear back, including gear they issued.
 
 ## Language
 
@@ -15,8 +15,11 @@ It may be blank until someone reads it off the body.
 
 **Unit**:
 One physical piece of gear.
-It has a sticker, an optional manufacturer serial, a condition, and an availability.
+It has a sticker, an optional manufacturer serial, an equipment category, a condition, and an availability.
 _Avoid_: quantity. One row is one unit.
+
+**Equipment category**:
+What kind of gear a unit is, such as Cameras, Lenses & Filters, Microphones, Drones, or Batteries.
 
 **Condition**:
 What the last inspection saw: `good` or `has_issues`.
@@ -40,10 +43,10 @@ An officer is a person with an account.
 A login for one office: technical officer, president, vice president, department head, or board member.
 The president or vice president sets the first password. The person can change it later. The desk stores a hash.
 A person has at most one office.
-A technical officer may also be the head of a department. Those permissions add. They still cannot receive a slip they issued.
+A technical officer may also be the head of a department. Those permissions add.
 
 **Technical officer**:
-The only office that adds units, edits condition, withholds a unit, appends a repair note, and receives gear. Technical officers and the president can issue gear.
+The only office that adds units, edits their categories and condition, withholds a unit, appends a repair note, and receives gear. Technical officers and the president can issue gear, edit events, and add forgotten units to an event's existing issuance.
 
 **Department head**:
 Reads the room and the slips, generates reports, and adds members of their own department.
@@ -60,10 +63,10 @@ Many departmental issuances may point at one event.
 An issuance may have no event.
 
 **Issuance**:
-One counter slip: one department, one snapshotted accountable person, one issuer, many units.
+One counter slip with a department, a snapshotted accountable person, an original issuer, an optional note, and one or more units.
 Status is derived from the lines: `issued`, `partially returned`, or `returned`.
 
 **Loan line**:
 One unit on one issuance.
-It stores the condition at issue and, after return, the condition at return and which technical officer received it.
-The receiver is a different person from the issuer.
+It stores who issued the unit, its condition at issue, and, after return, its condition at return and which technical officer received it.
+An added line records when that unit left the room.

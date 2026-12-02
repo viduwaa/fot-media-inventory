@@ -14,6 +14,7 @@ function emptyIssueDraft(): IssueDraft {
     newEventStarts: "",
     attendanceIds: [],
     units: [],
+    note: "",
   };
 }
 
@@ -32,6 +33,7 @@ function normalize(value: unknown): IssueDraft {
     newEventName: typeof draft.newEventName === "string" ? draft.newEventName : "",
     newEventStarts:
       typeof draft.newEventStarts === "string" ? draft.newEventStarts : "",
+    note: typeof draft.note === "string" ? draft.note : "",
     attendanceIds: Array.isArray(draft.attendanceIds)
       ? draft.attendanceIds.filter((id): id is string => typeof id === "string")
       : [],

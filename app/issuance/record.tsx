@@ -6,6 +6,9 @@ import { UnitStatus } from "../inventory/unit-status.tsx";
 import { RoomIcon } from "../room-icon.tsx";
 
 export type IssuanceLine = {
+  addedAt: string | null;
+  addedLabel: string | null;
+  addedBy: string;
   sticker: string;
   name: string;
   left: "good" | "has_issues" | null;
@@ -32,7 +35,6 @@ export function IssuanceRecord({
   attendance,
   lines,
   canCheck,
-  blocked,
 }: {
   id: string;
   department: string;
@@ -48,13 +50,9 @@ export function IssuanceRecord({
   attendance: string;
   lines: IssuanceLine[];
   canCheck: boolean;
-  blocked: string | null;
 }) {
   const openCount = lines.filter((line) => !line.returned).length;
   const trimmedNote = note.trim();
-  const showNote =
-    trimmedNote.length > 0 &&
-    trimmedNote.toLowerCase() !== (eventName ?? "").trim().toLowerCase();
 
   return (
     <>
@@ -132,7 +130,7 @@ export function IssuanceRecord({
           <span className="issuance-attendance-label">Attendance</span>
           <p>{attendance}</p>
         </div>
-        {showNote ? (
+        {trimmedNote ? (
           <div className="issuance-note">
             <span className="issuance-attendance-label">Note</span>
             <p>{trimmedNote}</p>
@@ -140,11 +138,6 @@ export function IssuanceRecord({
         ) : null}
       </section>
 
-      {blocked ? (
-        <p className="issuance-blocked no-print" role="status">
-          {blocked}
-        </p>
-      ) : null}
 
       <section className="issuance-panel issuance-units" aria-labelledby="issuance-units-title">
         <header className="issuance-panel-head">
@@ -184,6 +177,12 @@ export function IssuanceRecord({
                     <UnitStatus state={line.left} />
                   ) : (
                     <span className="issuance-muted">Not recorded</span>
+                  )}
+                  {line.addedAt && (
+                    <div className="issuance-return-meta">
+                      <span>Added by {line.addedBy}</span>
+                      <time dateTime={line.addedAt}>{line.addedLabel}</time>
+                    </div>
                   )}
                 </td>
                 <td data-label="Return" role="cell">

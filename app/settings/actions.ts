@@ -13,7 +13,7 @@ export async function changePassword(formData: FormData) {
     String(formData.get("again") ?? ""),
   );
   if (!result.ok) {
-    redirect(`/password?error=${encodeURIComponent(result.reason)}`);
+    redirect(`/settings?error=${encodeURIComponent(result.reason)}#change-password`);
   }
-  redirect("/password?saved=1");
+  redirect("/settings?saved=1#change-password");
 }

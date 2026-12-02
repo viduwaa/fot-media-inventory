@@ -1,11 +1,13 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { departmentById, deskActions, headIdOf } from "../../../modules/db/identity.ts";
-import { listIssuableUnits, listUnits } from "../../../modules/db/inventory.ts";
+import { canIssue } from "../../../modules/inventory/rules.ts";
 import { personAtDesk } from "../../session.ts";
 import { IssueTrail } from "../../trail.tsx";
 import { UnitPick } from "../unit-pick.tsx";
 import { saveUnits } from "../actions.ts";
 import { readIssueDraft } from "../draft.ts";
+import { issuePickerUnits } from "../selection.ts";
 
 export const metadata = { title: "Pick units" };
 
@@ -21,15 +23,8 @@ export default async function IssueUnitsPage({
   if (!department || !(await headIdOf(department.id))) redirect("/issue");
   if (draft.eventMode === "unset") redirect("/issue/event");
 
-  const [availableRaw, allUnits, { view }] = await Promise.all([
-    listIssuableUnits(),
-    listUnits(),
-    searchParams,
-  ]);
-  const available = availableRaw.sort((first, second) =>
-    first.sticker.localeCompare(second.sticker, undefined, { numeric: true }),
-  );
-  const availableStickers = new Set(available.map((unit) => unit.sticker));
+  const [allUnits, { view }] = await Promise.all([issuePickerUnits(), searchParams]);
+  const availableStickers = new Set(allUnits.filter((unit) => canIssue(unit.availability)).map((unit) => unit.sticker));
   const saved = draft.units.filter((line) => availableStickers.has(line.sticker));
   const unavailable = draft.units.filter((line) => !availableStickers.has(line.sticker));
   const unitsBySticker = new Map(allUnits.map((unit) => [unit.sticker, unit]));
@@ -47,15 +42,19 @@ export default async function IssueUnitsPage({
         <aside className="issue-alert" role="status">
           <strong>Previously selected units that are now unavailable</strong>
           <ul>
-            {unavailable.map(({ sticker }) => (
-              <li key={sticker}><span className="code">{sticker}</span> {unitsBySticker.get(sticker)?.name}</li>
-            ))}
+            {unavailable.map(({ sticker }) => {
+              const unit = unitsBySticker.get(sticker);
+              return <li key={sticker}><span className="code">{sticker}</span> {unit?.name}
+                {unit?.openIssuance && <> · <Link href={`/issuance/${unit.openIssuance.slipId}`}>Issuance {unit.openIssuance.slipId}</Link></>}
+              </li>;
+            })}
           </ul>
         </aside>
       )}
       <UnitPick
-        units={available.map(({ sticker, name, category, condition }) => ({ sticker, name, category, condition }))}
+        units={allUnits.filter((unit) => unit.availability !== "withheld")}
         selected={saved}
+        initialNote={draft.note}
         startWithSelected={view === "selected" && saved.length > 0}
         action={saveUnits}
       />

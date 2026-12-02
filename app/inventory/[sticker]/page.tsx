@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { deskActions } from "../../../modules/db/identity.ts";
-import { listUnitNotes, unitBySticker } from "../../../modules/db/inventory.ts";
+import { listCategories, listUnitNotes, unitBySticker } from "../../../modules/db/inventory.ts";
 import { findOpenSlipIdForUnit } from "../../../modules/db/lending.ts";
 import type { UnitNote } from "../../../modules/db/types.ts";
 import { canChangeCondition } from "../../../modules/inventory/rules.ts";
@@ -8,6 +8,7 @@ import { personAtDesk } from "../../session.ts";
 import { ruleInWords } from "../../words.ts";
 import {
   releaseThisUnit,
+  saveCategory,
   saveCondition,
   saveRecordNote,
   withholdThisUnit,
@@ -64,9 +65,10 @@ export default async function UnitPage({
   }
 
   const canEdit = deskActions(person.office).editInventory;
-  const [notes, openSlipId] = await Promise.all([
+  const [notes, openSlipId, categories] = await Promise.all([
     listUnitNotes(unit.sticker),
     unit.availability === "out" ? findOpenSlipIdForUnit(unit.sticker) : Promise.resolve(null),
+    canEdit ? listCategories() : Promise.resolve([]),
   ]);
   const conditionOpen = canChangeCondition(unit.availability);
 
@@ -95,6 +97,18 @@ export default async function UnitPage({
 
       {canEdit ? (
         <>
+          <h2>Equipment category</h2>
+          <form action={saveCategory.bind(null, unit.sticker, filters)}>
+            <label className="field">
+              <span>Category</span>
+              <select name="category" required defaultValue={categories.includes(unit.category) ? unit.category : ""}>
+                <option value="" disabled>Choose a category</option>
+                {categories.map((category) => <option key={category}>{category}</option>)}
+              </select>
+            </label>
+            <button className="primary" type="submit">Save category</button>
+          </form>
+
           <h2>Condition</h2>
           {conditionOpen ? (
             <form action={saveCondition.bind(null, unit.sticker, filters)}>

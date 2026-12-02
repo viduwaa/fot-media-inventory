@@ -19,11 +19,7 @@ export function SlipSummary({
 }) {
   const status = deriveIssuanceStatus(slip.lines);
   const showIssuer = issuer !== undefined;
-  const labelEvent = (event?.name ?? slip.event ?? "").trim();
   const trimmedNote = slip.note.trim();
-  const showNote =
-    trimmedNote.length > 0 &&
-    trimmedNote.toLowerCase() !== labelEvent.toLowerCase();
 
   return (
     <li className="report-slip">
@@ -41,7 +37,7 @@ export function SlipSummary({
           : slip.event ?? "No event"}</dd></div>}
         <div><dt>Issued</dt><dd><ReportTime value={slip.issuedAt} /></dd></div>
       </dl>
-      {showNote && <p className="report-slip-note"><strong>Note</strong> <span>{trimmedNote}</span></p>}
+      {trimmedNote && <p className="report-slip-note"><strong>Note</strong> <span>{trimmedNote}</span></p>}
       {children}
     </li>
   );
@@ -72,6 +68,12 @@ export function EventUnitHistory({ slip, unitNames, open }: {
                 </td>
                 <td data-label="Condition at issue" role="cell">
                   {line.conditionAtIssue ? <UnitStatus state={line.conditionAtIssue} /> : "Not recorded"}
+                  {line.issuedAt && (
+                    <div className="report-return">
+                      <span>Added by {line.issuedByName}</span>
+                      <ReportTime value={line.issuedAt} />
+                    </div>
+                  )}
                 </td>
                 <td data-label="Return" role="cell">
                   {line.returned ? (

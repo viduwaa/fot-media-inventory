@@ -125,3 +125,8 @@ test('unknown office', () => {
   assert.equal(can('', 'read'), false);
   assert.equal(can('technical_officer', 'delete_unit'), false);
 });
+
+test('only issuing offices can edit events and add units to an event issuance', () => {
+  const offices = ['technical_officer', 'president', 'vice_president', 'department_head', 'board_member', ''];
+  assert.deepEqual(offices.filter((office) => can(office, 'edit_event')), ['technical_officer', 'president']);
+});

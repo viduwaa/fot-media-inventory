@@ -53,29 +53,21 @@
   background: var(--cage-surface);
   color: var(--cage-ink);
 }
-.issue-search {
+.issue-unit-filters {
   display: flex;
-  align-items: center;
+  align-items: end;
   flex-wrap: wrap;
   gap: .375rem .75rem;
   padding: .625rem clamp(.75rem, 2vw, 1.25rem);
   border-block-start: 1px solid var(--cage-line);
   background: var(--cage-paper);
 }
-.issue-search label { display: inline-flex; align-items: center; gap: .375rem; font-size: .875rem; font-weight: 600; }
-.issue-search input {
-  flex: 1 1 14rem;
-  width: 100%;
-  max-width: 28rem;
-  min-width: 0;
-  min-height: 2.75rem;
-  padding: .375rem .625rem;
-  border: 1px solid var(--cage-field-line);
-  border-radius: .375rem;
-  background: var(--cage-surface);
-}
+.issue-unit-filters .field { flex: 1 1 12rem; min-width: 0; max-width: 24rem; margin: 0; }
+.issue-unit-filters .field > span { display: flex; align-items: center; gap: .375rem; }
+.issue-unit-filters .issue-result-count { padding-block: .75rem; }
 .issue-result-count, .issue-empty { color: var(--cage-muted); font-size: .875rem; }
-.issue-result-count:empty { display: none; }
+.issue-picker-note { padding: .75rem clamp(.75rem, 2vw, 1.25rem); border-block-start: 1px solid var(--cage-line); }
+.issue-note-text { white-space: pre-wrap; }
 .issue-empty { padding: .875rem clamp(.75rem, 2vw, 1.25rem); }
 .issue-lines { padding: 0; list-style: none; }
 .issue-pick-row, .issue-review-row {
@@ -98,6 +90,10 @@
 }
 .issue-unit-label { flex-wrap: nowrap; min-height: 2.75rem; cursor: pointer; }
 .issue-unit-label input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0 .25rem 0 0; accent-color: var(--cage-green); }
+.issue-unit-label[data-unavailable] { cursor: default; }
+.issue-open-slip { font-size: .875rem; }
+.issue-open-slip strong { color: var(--cage-amber); }
+.issue-open-slip span { flex-basis: 100%; color: var(--cage-muted); }
 .issue-desk :is(.issue-unit-label input, .issue-condition select, .issue-panel a) { scroll-margin-block-end: 8rem; }
 .issue-desk :is(.issue-unit-label input, .issue-condition select) { scroll-margin-block-start: 12rem; }
 .issue-unit-label .code, .issue-review-unit .code {
@@ -135,6 +131,7 @@
 }
 .issue-toolbar p { font-size: .875rem; }
 .issue-toolbar strong { color: var(--cage-tape); }
+.issue-toolbar .cage-button { margin-inline-start: auto; }
 .issue-desk .issue-toolbar .primary {
   margin: 0;
   border-color: transparent;

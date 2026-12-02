@@ -7,7 +7,6 @@ import {
   listPeople,
   personById,
 } from "../../../modules/db/identity.ts";
-import { listUnits } from "../../../modules/db/inventory.ts";
 import { eventById } from "../../../modules/db/lending.ts";
 import { canIssue } from "../../../modules/inventory/rules.ts";
 import { canConfirmIssue } from "../../../modules/lending/rules.ts";
@@ -17,6 +16,7 @@ import { conditionInWords, ruleInWords, whenInWords } from "../../words.ts";
 import { IssueTrail } from "../../trail.tsx";
 import { confirmIssue } from "../actions.ts";
 import { readIssueDraft } from "../draft.ts";
+import { issuePickerUnits } from "../selection.ts";
 
 export const metadata = { title: "Review issue" };
 
@@ -37,7 +37,7 @@ export default async function IssueCheckPage({
     personById(headId),
     draft.eventMode === "existing" ? eventById(draft.eventId) : Promise.resolve(undefined),
     listPeople(),
-    listUnits(),
+    issuePickerUnits(),
     searchParams,
   ]);
   const event = draft.eventMode === "new"
@@ -81,6 +81,11 @@ export default async function IssueCheckPage({
             <dd>{attendance.length ? attendance.join(", ") : "None"}</dd>
             <dd><Link href="/issue/attendance?edit=review">Change<span className="vh"> attendance</span></Link></dd>
           </div>
+          <div>
+            <dt>Issuance note</dt>
+            <dd className="issue-note-text">{draft.note || "None"}</dd>
+            <dd><Link href="/issue/units?view=selected">Change<span className="vh"> issuance note</span></Link></dd>
+          </div>
         </dl>
       </section>
       <section className="issue-panel" aria-labelledby="issue-manifest-title">
@@ -101,7 +106,11 @@ export default async function IssueCheckPage({
                 </div>
                 <div className="issue-review-state">
                   <span className="status-label" data-state={condition}>{conditionInWords(condition)}</span>
-                  {(!unit || !canIssue(unit.availability)) && <span className="issue-unavailable">Unavailable</span>}
+                  {unit?.availability === "out" && unit.openIssuance ? (
+                    <Link className="issue-unavailable" href={`/issuance/${unit.openIssuance.slipId}`}>
+                      Out on issuance {unit.openIssuance.slipId}
+                    </Link>
+                  ) : (!unit || !canIssue(unit.availability)) && <span className="issue-unavailable">Unavailable</span>}
                 </div>
               </li>
             ))}

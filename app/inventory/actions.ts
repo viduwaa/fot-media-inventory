@@ -7,6 +7,7 @@ import {
   addRecordNote,
   addUnit,
   releaseUnit,
+  setUnitCategory,
   setUnitCondition,
   withholdUnit,
 } from "../../modules/db/inventory.ts";
@@ -50,6 +51,14 @@ export async function saveCondition(sticker: string, filters: InventoryQuery, fo
   }
   revalidatePath("/inventory");
   redirect(inventoryUnitHref(sticker, filters));
+}
+
+export async function saveCategory(sticker: string, filters: InventoryQuery, formData: FormData) {
+  const person = await editor();
+  const result = await setUnitCategory(person.id, sticker, String(formData.get("category") ?? ""));
+  revalidatePath("/inventory");
+  revalidatePath("/issue/units");
+  redirect(inventoryUnitHref(sticker, filters, result.ok ? undefined : result.reason));
 }
 
 export async function withholdThisUnit(sticker: string, filters: InventoryQuery) {

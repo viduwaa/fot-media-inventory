@@ -2,7 +2,6 @@ import {
   applyCondition,
   assertConditionDoesNotChangeAvailability,
   canChangeCondition,
-  canIssue,
   issueNoteForReturn,
   nextSticker,
   release,
@@ -23,6 +22,16 @@ type UnitRow = {
   condition: "good" | "has_issues";
   manufacturer_serial: string | null;
 };
+
+const equipmentCategories = `
+  select id, name from fot_inventory.categories
+  where name = 'Computers' or (
+    legacy_id is null and name not in (
+      'Photography', 'Videography', 'Announcing', 'Live Streaming',
+      'Graphic Designing', 'Storages', 'Drones & Accessories'
+    )
+  )
+`;
 
 function escapeLikeTerm(term: string): string {
   return term.replace(/[\\%_]/g, "\\$&");
@@ -106,7 +115,7 @@ export async function listInventoryPage(input: {
         ${whereSql}
       )
       select
-        coalesce((select array_agg(name order by name asc) from fot_inventory.categories), '{}') as categories,
+        coalesce((select array_agg(name order by name asc) from (${equipmentCategories}) categories), '{}') as categories,
         (select count(*)::int from filtered) as total,
         coalesce(
           (
@@ -187,25 +196,6 @@ export async function listUnits(): Promise<Unit[]> {
   return res.rows.map(mapUnit);
 }
 
-export async function listIssuableUnits(): Promise<Unit[]> {
-  const res = await query<UnitRow>(`
-    select
-      u.id,
-      u.sticker,
-      u.short_name,
-      u.description,
-      c.name as category_name,
-      u.availability,
-      u.condition,
-      u.manufacturer_serial
-    from fot_inventory.units u
-    left join fot_inventory.categories c on c.id = u.category_id
-    where u.availability = 'in_room'
-    order by u.sticker asc
-  `);
-  return res.rows.map(mapUnit).filter((unit) => canIssue(unit.availability));
-}
-
 export async function unitBySticker(sticker: string): Promise<Unit | undefined> {
   const res = await query<UnitRow>(
     `
@@ -230,7 +220,7 @@ export async function unitBySticker(sticker: string): Promise<Unit | undefined> 
 
 export async function listCategories(): Promise<string[]> {
   const res = await query<{ name: string }>(
-    "select name from fot_inventory.categories order by name asc",
+    `${equipmentCategories} order by name asc`,
   );
   return res.rows.map((row) => row.name);
 }
@@ -335,14 +325,12 @@ export async function addUnit(
 
     const catRes = await client.query<{ id: string }>(
       `
-        insert into fot_inventory.categories (name)
-        values ($1)
-        on conflict (name) do update set name = excluded.name
-        returning id
+        select id from (${equipmentCategories}) categories where name = $1
       `,
       [category],
     );
-    const categoryId = catRes.rows[0].id;
+    const categoryId = catRes.rows[0]?.id;
+    if (!categoryId) return { ok: false, reason: "equipment category is required" };
 
     const stickersRes = await client.query<{ sticker: string }>(
       "select sticker from fot_inventory.units",
@@ -377,6 +365,29 @@ export async function addUnit(
     );
 
     return { ok: true, sticker };
+  });
+}
+
+export async function setUnitCategory(actorId: string, sticker: string, category: string) {
+  return withTransaction(async (client) => {
+    if (!(await assertCanEditInventory(client, actorId))) {
+      return { ok: false, reason: "accounts are closed" } as const;
+    }
+    const result = await client.query(`
+      with changed as (
+        update fot_inventory.units u
+        set category_id = category.id
+        from (${equipmentCategories}) category
+        where u.sticker = $1 and category.name = $2
+        returning u.id
+      )
+      insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, new_value)
+      select $3, 'unit', id, 'set_category', jsonb_build_object('category', $2::text)
+      from changed
+    `, [sticker, category, actorId]);
+    return result.rowCount
+      ? { ok: true } as const
+      : { ok: false, reason: "equipment category is required" } as const;
   });
 }
 

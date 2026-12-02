@@ -1,6 +1,9 @@
 .event-desk { max-width: 76rem; margin-inline: auto; }
 .event-heading { margin-bottom: 1.25rem; align-items: start; }
 .event-title-group { display: flex; align-items: flex-start; gap: 1rem; min-width: 0; }
+.event-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.event-edit-form, .event-unit-actions { padding: .75rem clamp(.75rem, 2vw, 1.25rem); }
+.event-unit-actions { border-block-start: 1px solid var(--cage-line); }
 
 .event-stamp {
   display: grid;

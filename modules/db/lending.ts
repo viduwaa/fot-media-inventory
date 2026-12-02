@@ -1,9 +1,11 @@
+import type { PoolClient } from "pg";
 import { departmentSlug } from "../identity/accounts.ts";
-import { mayCorrectAttendance } from "../identity/permissions.ts";
+import { can, mayCorrectAttendance } from "../identity/permissions.ts";
 import { applyCondition, issueNoteForReturn, markIssued, markReturned } from "../inventory/rules.ts";
 import {
   addAttendanceName,
   canConfirmIssue,
+  canIssueSelection,
   canReceive,
   eventClock,
 } from "../lending/rules.ts";
@@ -13,6 +15,7 @@ import {
   isUuid,
   type DeskEvent,
   type IssueDraft,
+  type IssueSelection,
   type Person,
   type ReturnMark,
   type Slip,
@@ -273,6 +276,8 @@ const SLIP_SELECT = `
         'unitName', u.short_name,
         'returned', (l.returned_at is not null),
         'conditionAtIssue', l.condition_at_issue,
+        'issuedAt', nullif(l.issued_at, i.issued_at),
+        'issuedByName', line_issuer.display_name,
         'conditionAtReturn', l.condition_at_return,
         'returnNote', nullif(l.note, ''),
         'receivedById', l.received_by_person_id,
@@ -283,6 +288,7 @@ const SLIP_SELECT = `
     ) as lines
     from fot_inventory.loan_lines l
     join fot_inventory.units u on u.id = l.unit_id
+    join fot_inventory.people line_issuer on line_issuer.id = l.issued_by_person_id
     left join fot_inventory.people rec on rec.id = l.received_by_person_id
     where l.issuance_id = i.id
   ) ln on true
@@ -424,7 +430,7 @@ export async function listOutstandingLines(): Promise<OutstandingLineRow[]> {
       u.short_name as unit_name,
       d.name as department_name,
       acc.display_name as accountable_name,
-      i.issued_at,
+      coalesce(l.issued_at, i.issued_at) as issued_at,
       coalesce(e.slug, e.id::text) as event_route_id,
       e.name as event_name
     from fot_inventory.loan_lines l
@@ -434,7 +440,7 @@ export async function listOutstandingLines(): Promise<OutstandingLineRow[]> {
     join fot_inventory.people acc on acc.id = i.accountable_person_id
     left join fot_inventory.events e on e.id = i.event_id
     where l.returned_at is null
-    order by i.issued_at asc, i.slip_number asc, u.sticker asc
+    order by issued_at asc, i.slip_number asc, u.sticker asc
   `);
 
   return res.rows.map((row) => ({
@@ -464,16 +470,162 @@ export async function findOpenSlipIdForUnit(sticker: string): Promise<string | n
   return res.rows[0] ? String(res.rows[0].slip_number) : null;
 }
 
+function uniqueSelections(units: IssueSelection[]) {
+  const seen = new Set<string>();
+  return units.filter(({ sticker }) => {
+    if (seen.has(sticker)) return false;
+    seen.add(sticker);
+    return true;
+  });
+}
+
+type IssueUnitRow = {
+  id: string;
+  sticker: string;
+  availability: "in_room" | "out" | "withheld";
+  condition: "good" | "has_issues";
+};
+
+async function lockIssueUnits(client: PoolClient, stickers: string[]) {
+  const { rows } = await client.query<IssueUnitRow>(`
+    select id, sticker, availability, condition
+    from fot_inventory.units
+    where sticker = any($1::text[])
+    order by id
+    for update
+  `, [stickers]);
+  return new Map(rows.map((row) => [row.sticker, row]));
+}
+
+async function writeIssueLines(
+  client: PoolClient,
+  issuanceId: string,
+  issuerId: string,
+  lines: IssueSelection[],
+  units: Map<string, IssueUnitRow>,
+) {
+  for (const line of lines) {
+    const unit = units.get(line.sticker);
+    if (!unit) throw new Error("Selected unit was not locked");
+    const condition = applyCondition(unit.condition, line.condition);
+    const availability = markIssued(unit.availability);
+
+    await client.query(
+      "update fot_inventory.units set condition = $2, availability = $3 where id = $1",
+      [unit.id, condition, availability],
+    );
+    await client.query(`
+      insert into fot_inventory.loan_lines (
+        issuance_id, unit_id, issued_by_person_id, condition_at_issue, issued_at
+      ) values ($1, $2, $3, $4, now())
+    `, [issuanceId, unit.id, issuerId, condition]);
+    await client.query(`
+      insert into fot_inventory.unit_history (unit_id, actor_person_id, issuance_id, kind, body)
+      values ($1, $2, $3, 'issued', '')
+    `, [unit.id, issuerId, issuanceId]);
+  }
+}
+
+async function canEditEvent(client: PoolClient, actorId: string) {
+  const { rows } = await client.query<{ office: string }>(
+    "select office from fot_inventory.accounts where person_id = $1",
+    [actorId],
+  );
+  return can(rows[0]?.office ?? "", "edit_event");
+}
+
+export async function updateEvent(actorId: string, eventId: string, name: string, start: string) {
+  const title = name.trim();
+  if (!title) return { ok: false, reason: "event name is required" } as const;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(start)) {
+    return { ok: false, reason: "event time is required" } as const;
+  }
+  let startsAt: string;
+  try {
+    startsAt = eventClock(`${start}+05:30`);
+  } catch {
+    return { ok: false, reason: "event time is required" } as const;
+  }
+
+  return withTransaction(async (client) => {
+    if (!(await canEditEvent(client, actorId))) {
+      return { ok: false, reason: "event editing is closed" } as const;
+    }
+    const { rows } = await client.query<{ name: string; starts_at: Date | null; ends_at: Date | null }>(
+      "select name, starts_at, ends_at from fot_inventory.events where id = $1 for update",
+      [eventId],
+    );
+    const event = rows[0];
+    if (!event) return { ok: false, reason: "event is unavailable" } as const;
+    if (event.ends_at && event.ends_at.getTime() < Date.parse(startsAt)) {
+      return { ok: false, reason: "event start follows its end" } as const;
+    }
+
+    await client.query(
+      "update fot_inventory.events set name = $2, starts_at = $3 where id = $1",
+      [eventId, title, startsAt],
+    );
+    await client.query(`
+      insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, old_value, new_value)
+      values ($1, 'event', $2, 'update_event', $3::jsonb, $4::jsonb)
+    `, [
+      actorId, eventId,
+      JSON.stringify({ name: event.name, startsAt: event.starts_at }),
+      JSON.stringify({ name: title, startsAt }),
+    ]);
+    return { ok: true } as const;
+  });
+}
+
+export async function addIssueUnits(
+  actorId: string,
+  eventId: string,
+  slipId: string,
+  selections: IssueSelection[],
+) {
+  if (!/^\d+$/.test(slipId)) return { ok: false, reason: "issuance is unavailable" } as const;
+  const picked = uniqueSelections(selections);
+  const stickers = picked.map((line) => line.sticker);
+
+  return withTransaction(async (client) => {
+    if (!(await canEditEvent(client, actorId))) {
+      return { ok: false, reason: "event editing is closed" } as const;
+    }
+    const { rows } = await client.query<{ id: string }>(`
+      select id from fot_inventory.issuances
+      where slip_number = $1 and event_id = $2
+      for update
+    `, [slipId, eventId]);
+    const issuance = rows[0];
+    if (!issuance) return { ok: false, reason: "issuance is unavailable" } as const;
+
+    const units = await lockIssueUnits(client, stickers);
+    const decision = canIssueSelection(picked.map(({ sticker }) => ({
+      availability: units.get(sticker)?.availability ?? "out",
+    })));
+    if (!decision.ok) return decision;
+    const existing = await client.query(`
+      select 1 from fot_inventory.loan_lines l
+      join fot_inventory.units u on u.id = l.unit_id
+      where l.issuance_id = $1 and u.sticker = any($2::text[])
+      limit 1
+    `, [issuance.id, stickers]);
+    if (existing.rows.length) return { ok: false, reason: "unit already on issuance" } as const;
+
+    await writeIssueLines(client, issuance.id, actorId, picked, units);
+    await client.query(`
+      insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, new_value)
+      values ($1, 'issuance', $2, 'add_issue_units', $3::jsonb)
+    `, [actorId, issuance.id, JSON.stringify({ stickers })]);
+    return { ok: true } as const;
+  });
+}
+
 export async function commitIssue(
   issuerId: string,
   draft: IssueDraft,
 ): Promise<{ ok: true; slipId: string } | { ok: false; reason: string }> {
-  const seenStickers = new Set<string>();
-  const picked = draft.units.filter((line) => {
-    if (seenStickers.has(line.sticker)) return false;
-    seenStickers.add(line.sticker);
-    return true;
-  });
+  const picked = uniqueSelections(draft.units);
 
   const year = deskYear();
   return withTransaction(async (client) => {
@@ -498,23 +650,7 @@ export async function commitIssue(
     const headId = headRes.rows[0]?.person_id ?? null;
 
     const stickers = picked.map((item) => item.sticker);
-    const unitsRes = stickers.length
-      ? await client.query<{
-          id: string;
-          sticker: string;
-          availability: "in_room" | "out" | "withheld";
-          condition: "good" | "has_issues";
-        }>(
-          `
-            select id, sticker, availability, condition
-            from fot_inventory.units
-            where sticker = any($1::text[])
-            for update
-          `,
-          [stickers],
-        )
-      : { rows: [] };
-    const unitBySticker = new Map(unitsRes.rows.map((row) => [row.sticker, row]));
+    const unitBySticker = await lockIssueUnits(client, stickers);
 
     const decision = canConfirmIssue({
       office: issuerOffice,
@@ -583,10 +719,10 @@ export async function commitIssue(
           department_id, accountable_person_id, issuer_person_id,
           event_id, issued_at, note, accountability_kind
         )
-        values ($1, $2, $3, $4, now(), '', 'head')
+        values ($1, $2, $3, $4, now(), $5, 'head')
         returning id, slip_number
       `,
-      [deptId, headId, issuerId, eventUuid],
+      [deptId, headId, issuerId, eventUuid, draft.note.trim()],
     );
     const issuanceUuid = slipRes.rows[0].id;
     const slipNumber = slipRes.rows[0].slip_number;
@@ -617,33 +753,7 @@ export async function commitIssue(
       }
     }
 
-    for (const line of picked) {
-      const unit = unitBySticker.get(line.sticker);
-      if (!unit) return { ok: false, reason: "every unit availability must be in_room" };
-      const nextCondition = applyCondition(unit.condition, line.condition);
-      const nextAvailability = markIssued(unit.availability);
-
-      await client.query(
-        "update fot_inventory.units set condition = $2, availability = $3 where id = $1",
-        [unit.id, nextCondition, nextAvailability],
-      );
-      await client.query(
-        `
-          insert into fot_inventory.loan_lines (
-            issuance_id, unit_id, issued_by_person_id, condition_at_issue, is_legacy
-          )
-          values ($1, $2, $3, $4, false)
-        `,
-        [issuanceUuid, unit.id, issuerId, line.condition],
-      );
-      await client.query(
-        `
-          insert into fot_inventory.unit_history (unit_id, actor_person_id, issuance_id, kind, body)
-          values ($1, $2, $3, 'issued', '')
-        `,
-        [unit.id, issuerId, issuanceUuid],
-      );
-    }
+    await writeIssueLines(client, issuanceUuid, issuerId, picked, unitBySticker);
 
     await client.query(
       `
@@ -673,13 +783,11 @@ export async function commitReturn(
     const receiverOffice = receiverRes.rows[0]?.office ?? "";
 
     const slipRes = await client.query<{ id: string; issuer_person_id: string }>(
-      "select id, issuer_person_id from fot_inventory.issuances where slip_number = $1",
+      "select id, issuer_person_id from fot_inventory.issuances where slip_number = $1 for update",
       [slipNumber],
     );
     const slip = slipRes.rows[0];
-    if (!receiverOffice || !slip) {
-      return { ok: false, reason: "receiver office must be technical_officer" };
-    }
+    if (!slip) return { ok: false, reason: "line is not open" };
 
     const decision = canReceive(slip.issuer_person_id, receiverId, receiverOffice);
     if (!decision.ok) return decision;
@@ -700,6 +808,7 @@ export async function commitReturn(
         from fot_inventory.loan_lines l
         join fot_inventory.units u on u.id = l.unit_id
         where l.issuance_id = $1 and l.returned_at is null
+        order by u.id
         for update of l, u
       `,
       [slip.id],

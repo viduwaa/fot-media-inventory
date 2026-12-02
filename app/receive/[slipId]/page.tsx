@@ -51,6 +51,7 @@ export default async function ReceiveInspectPage({
         eventName={slip.event}
         eventId={slip.eventId}
         attendance={slip.attendance.join(", ") || "None"}
+        note={slip.note.trim()}
       />
       {!decision.ok ? (
         <p className="note">{ruleInWords(decision.reason)}</p>

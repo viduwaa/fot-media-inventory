@@ -244,9 +244,8 @@ async function main() {
       }
 
       // 5. Categories
-      const categoryIdByLegacyId = new Map<number, string>();
       for (const category of parsed.categories) {
-        const res = await client.query<{ id: string }>(
+        await client.query(
           `
             insert into fot_inventory.categories (name, description, legacy_id)
             values ($1, $2, $3)
@@ -256,27 +255,25 @@ async function main() {
                 else fot_inventory.categories.description
               end,
               legacy_id = coalesce(fot_inventory.categories.legacy_id, excluded.legacy_id)
-            returning id
           `,
           [category.name, category.description, category.legacyId],
         );
-        categoryIdByLegacyId.set(category.legacyId, res.rows[0].id);
       }
 
       // 6. Units
       const unitIdByLegacyId = new Map<number, string>();
       for (const unit of parsed.units) {
-        const categoryId =
-          unit.categoryLegacyId !== null
-            ? (categoryIdByLegacyId.get(unit.categoryLegacyId) ?? null)
-            : null;
         const res = await client.query<{ id: string }>(
           `
             insert into fot_inventory.units (
               sticker, manufacturer_serial, short_name, description,
               category_id, availability, condition, legacy_id
             )
-            values ($1, null, $2, $3, $4, $5, $6, $7)
+            values (
+              $1, null, $2, $3,
+              (select id from fot_inventory.categories where name = fot_inventory.equipment_category($2)),
+              $4, $5, $6
+            )
             on conflict (sticker) do update set
               description = case
                 when fot_inventory.units.description = '' then excluded.description
@@ -289,7 +286,6 @@ async function main() {
             unit.sticker,
             unit.shortName,
             unit.description,
-            categoryId,
             unit.availability,
             unit.condition,
             unit.legacyId,

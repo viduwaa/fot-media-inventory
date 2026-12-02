@@ -3,10 +3,8 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { RoomIcon } from "./room-icon.tsx";
-import type { CaseThemeId, TapeAccentId } from "./theme.ts";
-import { ThemeSwitcher } from "./theme-switcher.tsx";
 
 const destinations = {
   board: { href: "/board", label: "Board", icon: "board" },
@@ -50,7 +48,7 @@ function roomBreadcrumbs(path: string): { parents: Crumb[]; current: string } | 
   const board = destinations.board;
 
   if (path === board.href) return { parents: [], current: board.label };
-  if (path === "/password") return { parents: [board], current: "Password" };
+  if (path === "/settings") return { parents: [board], current: "Settings" };
   if (section === "event" && id) return { parents: [board], current: "Event" };
   if (section === "issuance" && id) {
     return { parents: [board], current: `Issuance ${id}` };
@@ -84,12 +82,14 @@ export function RoomNav({
   canReport,
   canAccounts,
   canMembers,
+  account,
 }: {
   canIssue: boolean;
   canReceive: boolean;
   canReport: boolean;
   canAccounts: boolean;
   canMembers: boolean;
+  account: ReactNode;
 }) {
   const path = usePathname();
   const [openFor, setOpenFor] = useState<string | null>(null);
@@ -106,29 +106,26 @@ export function RoomNav({
 
   return (
     <>
-      <button className="room-nav-toggle" type="button" aria-expanded={expanded} aria-controls="room-nav"
+      <button className="room-nav-toggle" type="button" aria-expanded={expanded} aria-controls="room-controls"
         onClick={() => setOpenFor(expanded ? null : path)}>
         <RoomIcon name="menu" /> Menu
       </button>
-      <nav className="room-nav" id="room-nav" aria-label="Room" data-open={expanded ? "" : undefined}>
-        {links.map((link) => (
-          <Link key={link.href} href={link.href} aria-current={isInDestination(path, link) ? "page" : undefined}
-            onClick={() => setOpenFor(null)}>
-            <RoomIcon name={link.icon} />{link.label}
-          </Link>
-        ))}
-      </nav>
+      <div className="room-controls" id="room-controls" data-open={expanded ? "" : undefined}>
+        <nav className="room-nav" aria-label="Room">
+          {links.map((link) => (
+            <Link key={link.href} href={link.href} aria-current={isInDestination(path, link) ? "page" : undefined}
+              onClick={() => setOpenFor(null)}>
+              <RoomIcon name={link.icon} />{link.label}
+            </Link>
+          ))}
+        </nav>
+        {account}
+      </div>
     </>
   );
 }
 
-export function RoomLocation({
-  initialTheme,
-  initialAccent,
-}: {
-  initialTheme: CaseThemeId;
-  initialAccent: TapeAccentId;
-}) {
+export function RoomLocation() {
   const path = usePathname();
   const breadcrumbs = roomBreadcrumbs(path);
 
@@ -149,15 +146,16 @@ export function RoomLocation({
       ) : (
         <span />
       )}
-      <div className="cage-topbar-tools">
-        {path === "/board" && <span className="cage-topbar-clock">Sri Lanka time</span>}
-        <ThemeSwitcher initialTheme={initialTheme} initialAccent={initialAccent} placement="topbar" />
-      </div>
+      {path === "/board" && <span className="cage-topbar-clock">Sri Lanka time</span>}
     </div>
   );
 }
 
-export function RoomPasswordLink() {
+export function RoomSettingsLink() {
   const path = usePathname();
-  return <Link href="/password" aria-current={path === "/password" ? "page" : undefined}>Password</Link>;
+  return (
+    <Link className="account-action" href="/settings" aria-current={path === "/settings" ? "page" : undefined}>
+      <RoomIcon name="settings" /> Settings
+    </Link>
+  );
 }

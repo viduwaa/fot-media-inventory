@@ -5,12 +5,12 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { deskActions } from "../modules/db/identity.ts";
 import { can, mayAddMember } from "../modules/identity/permissions.ts";
+import { MediaLogo, SYSTEM_NAME } from "./brand.tsx";
 import { signOut } from "./desk.ts";
-import { RoomLocation, RoomNav, RoomPasswordLink } from "./nav.tsx";
-import { RoomIcon } from "./room-icon.tsx";
+import { RoomLocation, RoomNav, RoomSettingsLink } from "./nav.tsx";
 import { currentPerson } from "./session.ts";
+import { SignOutButton } from "./sign-out-button.tsx";
 import { ACCENT_COOKIE, THEME_COOKIE, resolveAccent, resolveTheme } from "./theme.ts";
-import { ThemeSwitcher } from "./theme-switcher.tsx";
 import { officeInWords } from "./words.ts";
 import "./globals.css";
 
@@ -23,10 +23,17 @@ const sans = IBM_Plex_Sans({
 
 export const metadata: Metadata = {
   title: {
-    default: "FOT Media",
-    template: "%s · FOT Media",
+    default: SYSTEM_NAME,
+    template: `%s · ${SYSTEM_NAME}`,
   },
+  applicationName: SYSTEM_NAME,
   description: "The Faculty of Technology media equipment cage.",
+  icons: {
+    icon: [
+      { url: "/fot-black.png", media: "(prefers-color-scheme: light)" },
+      { url: "/fot-white.png", media: "(prefers-color-scheme: dark)" },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
@@ -54,36 +61,35 @@ export default async function RootLayout({
           Skip to the work
         </a>
         <div className="desk-shell" data-signed-in={person ? "" : undefined}>
-          <header className="bar">
-            <Link className="wordmark" href={person ? "/board" : "/sign-in"}>
-              <RoomIcon name="case" />
-              <span>FOT Media<span className="wordmark-subtitle">Equipment desk</span></span>
-            </Link>
-            {!person && <ThemeSwitcher initialTheme={theme} initialAccent={accent} placement="bar" />}
-            {person && (
+          {person && (
+            <header className="bar">
+              <Link className="wordmark" href="/board" aria-label={SYSTEM_NAME}>
+                <MediaLogo />
+                <span>FOT Media<span className="wordmark-subtitle">Inventory System</span></span>
+              </Link>
               <RoomNav
                 canIssue={actions.issue}
                 canReceive={person.office ? can(person.office, "receive") : false}
                 canReport={actions.report}
                 canAccounts={actions.manageAccounts}
                 canMembers={canMembers}
+                account={
+                  <div className="who">
+                    <p>
+                      <span className="who-name">{person.name}</span>
+                      <span className="who-role">{officeInWords(person.office)}</span>
+                    </p>
+                    <RoomSettingsLink />
+                    <form action={signOut}>
+                      <SignOutButton />
+                    </form>
+                  </div>
+                }
               />
-            )}
-            {person && (
-              <div className="who">
-                <p>
-                  <span className="who-name">{person.name}</span>
-                  <span className="who-role">{officeInWords(person.office)}</span>
-                </p>
-                <RoomPasswordLink />
-                <form action={signOut}>
-                  <button type="submit">Sign out</button>
-                </form>
-              </div>
-            )}
-          </header>
+            </header>
+          )}
           <div className="workspace">
-            {person && <RoomLocation initialTheme={theme} initialAccent={accent} />}
+            {person && <RoomLocation />}
             <main className="bench" id="ledger" tabIndex={-1}>
               {children}
             </main>

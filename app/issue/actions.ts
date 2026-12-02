@@ -3,11 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { departmentById, deskActions, headIdOf } from "../../modules/db/identity.ts";
-import { listUnits } from "../../modules/db/inventory.ts";
 import { commitIssue, eventById } from "../../modules/db/lending.ts";
-import type { IssueDraft } from "../../modules/db/types.ts";
 import { personAtDesk } from "../session.ts";
 import { clearIssueDraft, readIssueDraft, writeIssueDraft } from "./draft.ts";
+import { readIssueSelection } from "./selection.ts";
 
 async function issuer() {
   const person = await personAtDesk();
@@ -91,16 +90,8 @@ export async function saveUnits(formData: FormData) {
   const draft = await readIssueDraft();
   if (!(await headIdOf(draft.departmentId))) redirect("/issue");
 
-  const units = await listUnits();
-  const known = new Set(units.map((unit) => unit.sticker));
-  const picked: IssueDraft["units"] = [];
-  for (const sticker of new Set(formData.getAll("take").map(String))) {
-    if (!known.has(sticker)) continue;
-    const condition = String(formData.get(`condition-${sticker}`) ?? "");
-    if (condition !== "good" && condition !== "has_issues") continue;
-    picked.push({ sticker, condition });
-  }
-  draft.units = picked;
+  draft.units = readIssueSelection(formData);
+  draft.note = String(formData.get("note") ?? "").trim();
   await writeIssueDraft(draft);
   redirect("/issue/check");
 }

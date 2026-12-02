@@ -147,3 +147,5 @@
   .receive-choices label:hover { border-color: var(--cage-green); }
   .receive-desk :is(.receive-toolbar, .receive-confirm) .primary:hover:not(:disabled) { text-decoration: underline; }
 }
+.receive-issuance-note { padding: .75rem clamp(.75rem, 2vw, 1.25rem); border-block-start: 1px solid var(--cage-line); }
+.receive-issuance-note p { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -7,7 +7,7 @@ import {
   listPeople,
 } from "../../../modules/db/identity.ts";
 import { eventById, slipsForEvent } from "../../../modules/db/lending.ts";
-import { mayCorrectAttendance } from "../../../modules/identity/permissions.ts";
+import { can, mayCorrectAttendance } from "../../../modules/identity/permissions.ts";
 import { deriveIssuanceStatus } from "../../../modules/lending/rules.ts";
 import { UnitStatus } from "../../inventory/unit-status.tsx";
 import { RoomIcon } from "../../room-icon.tsx";
@@ -80,6 +80,7 @@ export default async function EventPage({
   );
 
   const canReport = deskActions(person.office).report;
+  const canEdit = can(person.office ?? "", "edit_event");
   const parsedDate = new Date(event.startsAt);
   const hasValidDate = !Number.isNaN(parsedDate.getTime());
 
@@ -107,14 +108,14 @@ export default async function EventPage({
             </p>
           </div>
         </div>
-        {canReport ? (
-          <Link
-            className="cage-text-link"
-            href={`/reports/event?event=${encodeURIComponent(event.id)}`}
-          >
-            <RoomIcon name="report" /> Open in reports
-          </Link>
-        ) : null}
+        <div className="event-actions">
+          {canEdit && <Link className="cage-button" href={`/event/${event.id}/edit`}>Edit event</Link>}
+          {canReport && (
+            <Link className="cage-text-link" href={`/reports/event?event=${encodeURIComponent(event.id)}`}>
+              <RoomIcon name="report" /> Open in reports
+            </Link>
+          )}
+        </div>
       </header>
       {error ? (
         <p className="note" role="alert">
@@ -179,8 +180,7 @@ export default async function EventPage({
                 <span className="event-attendance-label">Attendance</span>
                 <p>{slip.attendance.length > 0 ? slip.attendance.join(", ") : "None"}</p>
               </div>
-              {slip.note.trim().length > 0 &&
-              slip.note.trim().toLowerCase() !== event.name.trim().toLowerCase() ? (
+              {slip.note.trim().length > 0 ? (
                 <div className="event-slip-note">
                   <span className="event-attendance-label">Note</span>
                   <p>{slip.note.trim()}</p>
@@ -213,6 +213,12 @@ export default async function EventPage({
                           <UnitStatus state={line.conditionAtIssue} />
                         ) : (
                           <span className="event-muted">Not recorded</span>
+                        )}
+                        {line.issuedAt && (
+                          <div className="event-return-meta">
+                            <span>Added by {line.issuedByName}</span>
+                            <time dateTime={line.issuedAt}>{whenInWords(line.issuedAt)}</time>
+                          </div>
                         )}
                       </td>
                       <td data-label="Return" role="cell">
@@ -247,6 +253,13 @@ export default async function EventPage({
                   ))}
                 </tbody>
               </table>
+              {canEdit && (
+                <div className="event-unit-actions">
+                  <Link className="cage-button" href={`/event/${event.id}/add-units/${slip.id}`}>
+                    Add units<span className="vh"> to issuance {slip.id}</span>
+                  </Link>
+                </div>
+              )}
               {canAdd && waiting.length > 0 ? (
                 <form
                   className="event-attendance-form"

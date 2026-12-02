@@ -111,8 +111,7 @@ test('canReceive', () => {
     ok: true,
   });
   assert.deepEqual(canReceive('person-issuer', 'person-issuer', 'technical_officer'), {
-    ok: false,
-    reason: 'receiver must differ from issuer',
+    ok: true,
   });
   assert.deepEqual(canReceive('person-issuer', 'person-receiver', 'president'), {
     ok: false,
