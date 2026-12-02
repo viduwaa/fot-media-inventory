@@ -1,0 +1,30 @@
+{
+  "name": "fot-media-inventory",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3010",
+    "build": "next build",
+    "start": "next start",
+    "db:migrate": "node scripts/migrate.ts",
+    "db:import": "node scripts/import-legacy.ts",
+    "db:seed:president": "node scripts/seed-president.ts",
+    "test": "node --test tests/inventory-rules.test.ts tests/lending-rules.test.ts tests/permissions.test.ts tests/accounts.test.ts tests/passwords.test.ts tests/legacy-import.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "kubai-icons-react": "^0.20.0",
+    "motion": "^14.14.0",
+    "next": "^16.0.7",
+    "pg": "^8.23.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "^5.9.3"
+  }
+}

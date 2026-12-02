@@ -1,0 +1,414 @@
+import {
+  applyCondition,
+  assertConditionDoesNotChangeAvailability,
+  canChangeCondition,
+  canIssue,
+  issueNoteForReturn,
+  nextSticker,
+  release,
+  startingAvailability,
+  withhold,
+} from "../inventory/rules.ts";
+import { can } from "../identity/permissions.ts";
+import { query, withTransaction } from "./client.ts";
+import type { Unit, UnitNote } from "./types.ts";
+
+type UnitRow = {
+  id: string;
+  sticker: string;
+  short_name: string;
+  description: string;
+  category_name: string | null;
+  availability: "in_room" | "out" | "withheld";
+  condition: "good" | "has_issues";
+  manufacturer_serial: string | null;
+};
+
+function mapUnit(row: UnitRow): Unit {
+  return {
+    id: row.id,
+    sticker: row.sticker,
+    name: row.short_name,
+    description: row.description,
+    category: row.category_name ?? "Uncategorized",
+    availability: row.availability,
+    condition: row.condition,
+    manufacturerSerial: row.manufacturer_serial,
+  };
+}
+
+export async function listUnits(): Promise<Unit[]> {
+  const res = await query<UnitRow>(`
+    select
+      u.id,
+      u.sticker,
+      u.short_name,
+      u.description,
+      c.name as category_name,
+      u.availability,
+      u.condition,
+      u.manufacturer_serial
+    from fot_inventory.units u
+    left join fot_inventory.categories c on c.id = u.category_id
+    order by u.sticker asc
+  `);
+  return res.rows.map(mapUnit);
+}
+
+export async function listIssuableUnits(): Promise<Unit[]> {
+  const res = await query<UnitRow>(`
+    select
+      u.id,
+      u.sticker,
+      u.short_name,
+      u.description,
+      c.name as category_name,
+      u.availability,
+      u.condition,
+      u.manufacturer_serial
+    from fot_inventory.units u
+    left join fot_inventory.categories c on c.id = u.category_id
+    where u.availability = 'in_room'
+    order by u.sticker asc
+  `);
+  return res.rows.map(mapUnit).filter((unit) => canIssue(unit.availability));
+}
+
+export async function unitBySticker(sticker: string): Promise<Unit | undefined> {
+  const res = await query<UnitRow>(
+    `
+      select
+        u.id,
+        u.sticker,
+        u.short_name,
+        u.description,
+        c.name as category_name,
+        u.availability,
+        u.condition,
+        u.manufacturer_serial
+      from fot_inventory.units u
+      left join fot_inventory.categories c on c.id = u.category_id
+      where u.sticker = $1
+      limit 1
+    `,
+    [sticker],
+  );
+  return res.rows[0] ? mapUnit(res.rows[0]) : undefined;
+}
+
+export async function listCategories(): Promise<string[]> {
+  const res = await query<{ name: string }>(
+    "select name from fot_inventory.categories order by name asc",
+  );
+  return res.rows.map((row) => row.name);
+}
+
+export async function listUnitNotes(sticker: string): Promise<UnitNote[]> {
+  const res = await query<{
+    body: string;
+    slip_number: number | null;
+    kind: string;
+    recorded_at: Date;
+  }>(
+    `
+      select
+        h.body,
+        i.slip_number,
+        h.kind,
+        h.recorded_at
+      from fot_inventory.unit_history h
+      join fot_inventory.units u on u.id = h.unit_id
+      left join fot_inventory.issuances i on i.id = h.issuance_id
+      where u.sticker = $1
+        and btrim(h.body) <> ''
+      order by h.recorded_at desc
+    `,
+    [sticker],
+  );
+  return res.rows.map((row) => ({
+    sticker,
+    body: row.body,
+    slipId: row.slip_number !== null ? String(row.slip_number) : null,
+    kind:
+      row.kind === "repair"
+        ? "repair"
+        : row.kind === "returned" || row.slip_number !== null
+          ? "issue"
+          : "note",
+    recordedAt: row.recorded_at.toISOString(),
+  }));
+}
+
+async function assertCanEditInventory(
+  client: Parameters<Parameters<typeof withTransaction>[0]>[0],
+  actorId: string,
+): Promise<boolean> {
+  const res = await client.query<{ office: string }>(
+    "select office from fot_inventory.accounts where person_id = $1",
+    [actorId],
+  );
+  const office = res.rows[0]?.office;
+  return Boolean(office && can(office, "edit_inventory"));
+}
+
+export async function addUnit(
+  actorId: string,
+  input: {
+    name: string;
+    category: string;
+    availability: string;
+    condition: string;
+    issueNote?: string;
+    manufacturerSerial?: string;
+  },
+): Promise<{ ok: true; sticker: string } | { ok: false; reason: string }> {
+  const name = input.name.trim();
+  const category = input.category.trim();
+  if (!name || !category) return { ok: false, reason: "name is required" };
+
+  let availability: "in_room" | "withheld";
+  try {
+    availability = startingAvailability(input.availability);
+  } catch {
+    return { ok: false, reason: "a new unit cannot start out" };
+  }
+
+  const nextCondition = applyCondition(
+    "good",
+    input.condition === "has_issues" ? "has_issues" : "good",
+  );
+  const manufacturerSerial = input.manufacturerSerial?.trim() || null;
+  let note: string | null;
+  try {
+    note = issueNoteForReturn(nextCondition, input.issueNote ?? "");
+  } catch {
+    return { ok: false, reason: "issue note is required" };
+  }
+
+  return withTransaction(async (client) => {
+    if (!(await assertCanEditInventory(client, actorId))) {
+      return { ok: false, reason: "accounts are closed" };
+    }
+
+    await client.query("lock table fot_inventory.units in share row exclusive mode");
+    if (manufacturerSerial) {
+      const dupSerial = await client.query(
+        "select 1 from fot_inventory.units where manufacturer_serial = $1 limit 1",
+        [manufacturerSerial],
+      );
+      if (dupSerial.rows.length > 0) {
+        return { ok: false, reason: "manufacturer serial is already in the room" };
+      }
+    }
+
+    const catRes = await client.query<{ id: string }>(
+      `
+        insert into fot_inventory.categories (name)
+        values ($1)
+        on conflict (name) do update set name = excluded.name
+        returning id
+      `,
+      [category],
+    );
+    const categoryId = catRes.rows[0].id;
+
+    const stickersRes = await client.query<{ sticker: string }>(
+      "select sticker from fot_inventory.units",
+    );
+    const sticker = nextSticker(stickersRes.rows.map((row) => row.sticker));
+
+    const unitRes = await client.query<{ id: string }>(
+      `
+        insert into fot_inventory.units (
+          sticker, manufacturer_serial, short_name, category_id, availability, condition
+        )
+        values ($1, $2, $3, $4, $5, $6)
+        returning id
+      `,
+      [sticker, manufacturerSerial, name, categoryId, availability, nextCondition],
+    );
+    const unitId = unitRes.rows[0].id;
+
+    await client.query(
+      `
+        insert into fot_inventory.unit_history (unit_id, actor_person_id, kind, body)
+        values ($1, $2, 'added', $3)
+      `,
+      [unitId, actorId, note ?? ""],
+    );
+    await client.query(
+      `
+        insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, new_value)
+        values ($1, 'unit', $2, 'add_unit', $3::jsonb)
+      `,
+      [actorId, unitId, JSON.stringify({ sticker, name, category, availability, condition: nextCondition })],
+    );
+
+    return { ok: true, sticker };
+  });
+}
+
+export async function setUnitCondition(
+  actorId: string,
+  sticker: string,
+  condition: string,
+  issueNote?: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const next = condition === "has_issues" ? "has_issues" : "good";
+  let note: string | null;
+  try {
+    note = issueNoteForReturn(next, issueNote ?? "");
+  } catch {
+    return { ok: false, reason: "issue note is required" };
+  }
+
+  return withTransaction(async (client) => {
+    if (!(await assertCanEditInventory(client, actorId))) {
+      return { ok: false, reason: "accounts are closed" };
+    }
+    const unitRes = await client.query<{
+      id: string;
+      availability: "in_room" | "out" | "withheld";
+      condition: "good" | "has_issues";
+    }>(
+      "select id, availability, condition from fot_inventory.units where sticker = $1 for update",
+      [sticker],
+    );
+    const unit = unitRes.rows[0];
+    if (!unit) return { ok: false, reason: "unit not found" };
+    if (!canChangeCondition(unit.availability)) {
+      return { ok: false, reason: "condition cannot change while out" };
+    }
+
+    const updated = applyCondition(unit.condition, next);
+    assertConditionDoesNotChangeAvailability(unit.availability);
+
+    await client.query(
+      "update fot_inventory.units set condition = $2 where id = $1",
+      [unit.id, updated],
+    );
+    await client.query(
+      `
+        insert into fot_inventory.unit_history (unit_id, actor_person_id, kind, body)
+        values ($1, $2, 'condition', $3)
+      `,
+      [unit.id, actorId, note ?? ""],
+    );
+    await client.query(
+      `
+        insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, old_value, new_value)
+        values ($1, 'unit', $2, 'set_condition', $3::jsonb, $4::jsonb)
+      `,
+      [actorId, unit.id, JSON.stringify({ condition: unit.condition }), JSON.stringify({ condition: updated })],
+    );
+    return { ok: true };
+  });
+}
+
+export async function withholdUnit(
+  actorId: string,
+  sticker: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  return withTransaction(async (client) => {
+    if (!(await assertCanEditInventory(client, actorId))) {
+      return { ok: false, reason: "accounts are closed" };
+    }
+    const unitRes = await client.query<{
+      id: string;
+      availability: "in_room" | "out" | "withheld";
+    }>("select id, availability from fot_inventory.units where sticker = $1 for update", [sticker]);
+    const unit = unitRes.rows[0];
+    if (!unit) return { ok: false, reason: "unit cannot be withheld" };
+
+    let next: "in_room" | "out" | "withheld";
+    try {
+      next = withhold(unit.availability);
+    } catch {
+      return { ok: false, reason: "unit cannot be withheld" };
+    }
+
+    await client.query("update fot_inventory.units set availability = $2 where id = $1", [unit.id, next]);
+    await client.query(
+      "insert into fot_inventory.unit_history (unit_id, actor_person_id, kind, body) values ($1, $2, 'withhold', '')",
+      [unit.id, actorId],
+    );
+    await client.query(
+      `
+        insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, old_value, new_value)
+        values ($1, 'unit', $2, 'withhold', $3::jsonb, $4::jsonb)
+      `,
+      [actorId, unit.id, JSON.stringify({ availability: unit.availability }), JSON.stringify({ availability: next })],
+    );
+    return { ok: true };
+  });
+}
+
+export async function releaseUnit(
+  actorId: string,
+  sticker: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  return withTransaction(async (client) => {
+    if (!(await assertCanEditInventory(client, actorId))) {
+      return { ok: false, reason: "accounts are closed" };
+    }
+    const unitRes = await client.query<{
+      id: string;
+      availability: "in_room" | "out" | "withheld";
+    }>("select id, availability from fot_inventory.units where sticker = $1 for update", [sticker]);
+    const unit = unitRes.rows[0];
+    if (!unit) return { ok: false, reason: "unit is not withheld" };
+
+    let next: "in_room" | "out" | "withheld";
+    try {
+      next = release(unit.availability);
+    } catch {
+      return { ok: false, reason: "unit is not withheld" };
+    }
+
+    await client.query("update fot_inventory.units set availability = $2 where id = $1", [unit.id, next]);
+    await client.query(
+      "insert into fot_inventory.unit_history (unit_id, actor_person_id, kind, body) values ($1, $2, 'release', '')",
+      [unit.id, actorId],
+    );
+    await client.query(
+      `
+        insert into fot_inventory.audit_entries (actor_person_id, entity, entity_id, action, old_value, new_value)
+        values ($1, 'unit', $2, 'release', $3::jsonb, $4::jsonb)
+      `,
+      [actorId, unit.id, JSON.stringify({ availability: unit.availability }), JSON.stringify({ availability: next })],
+    );
+    return { ok: true };
+  });
+}
+
+export async function addRecordNote(
+  actorId: string,
+  sticker: string,
+  kind: string,
+  body: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const trimmed = body.trim();
+  if (!trimmed) return { ok: false, reason: "note is required" };
+  const entryKind = kind === "repair" ? "repair" : "note";
+
+  return withTransaction(async (client) => {
+    if (!(await assertCanEditInventory(client, actorId))) {
+      return { ok: false, reason: "accounts are closed" };
+    }
+    const unitRes = await client.query<{ id: string }>(
+      "select id from fot_inventory.units where sticker = $1",
+      [sticker],
+    );
+    const unit = unitRes.rows[0];
+    if (!unit) return { ok: false, reason: "unit not found" };
+
+    await client.query(
+      `
+        insert into fot_inventory.unit_history (unit_id, actor_person_id, kind, body)
+        values ($1, $2, $3, $4)
+      `,
+      [unit.id, actorId, entryKind, trimmed],
+    );
+    return { ok: true };
+  });
+}
