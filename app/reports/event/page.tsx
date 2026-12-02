@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { eventById, listEvents, slipsForEvent } from "../../../modules/db/lending.ts";
+import { eventById, listEventsPage, slipsForEvent } from "../../../modules/db/lending.ts";
 import { deriveIssuanceStatus } from "../../../modules/lending/rules.ts";
 import { RoomIcon } from "../../room-icon.tsx";
 import { statusInWords } from "../../words.ts";
 import { reporter } from "../gate.ts";
-import { dateRange, inReportDateRange, matchesReportSearch, reportHref, reportPage, textParam, type ReportParams } from "../query.ts";
+import { dateRange, reportHref, reportPage, textParam, type ReportParams } from "../query.ts";
 import { ReportDates, ReportFilters, ReportHeader, ReportResults, ReportSearch, ReportSelect, ReportTime } from "../report-ui.tsx";
 import { EventUnitHistory, SlipSummary, slipStatuses } from "../slip-list.tsx";
 
@@ -59,10 +59,25 @@ export default async function EventReportPage({ searchParams }: { searchParams: 
     );
   }
 
-  const events = await listEvents();
-  const invalidRange = dates.from && dates.to && dates.from > dates.to;
-  const result = reportPage(events.filter((item) => matchesReportSearch(q, item.name) && inReportDateRange(item.startsAt, dates))
-    .sort((first, second) => second.startsAt.localeCompare(first.startsAt) || first.name.localeCompare(second.name) || first.id.localeCompare(second.id)), params.page);
+  const invalidRange = Boolean(dates.from && dates.to && dates.from > dates.to);
+  const rawPage = textParam(params.page);
+  const requestedNum = /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
+  const requestedPage = Number.isSafeInteger(requestedNum) && requestedNum >= 1 ? requestedNum : 1;
+
+  const eventsPage = invalidRange
+    ? { rows: [], total: 0, hasAnyEvents: true, page: 1, pageCount: 1 }
+    : await listEventsPage({ q, from: dates.from, to: dates.to, page: requestedPage, pageSize: 20 });
+
+  const start = (eventsPage.page - 1) * 20;
+  const result = {
+    page: eventsPage.page,
+    pageCount: eventsPage.pageCount,
+    rows: eventsPage.rows,
+    total: eventsPage.total,
+    range: eventsPage.pageCount > 1
+      ? `${start + 1}–${start + eventsPage.rows.length} of ${eventsPage.total}`
+      : String(eventsPage.total),
+  };
 
   return (
     <>
@@ -73,7 +88,7 @@ export default async function EventReportPage({ searchParams }: { searchParams: 
         <ReportDates {...dates} label="Event date" />
       </ReportFilters>
       <ReportResults {...result} title="Events" countLabel={`${result.range} ${result.total === 1 ? "event" : "events"}`}
-        empty={result.total ? undefined : invalidRange ? "The From date must be on or before the To date." : events.length ? "No events match these filters." : "No events are recorded yet."}
+        empty={result.total ? undefined : invalidRange ? "The From date must be on or before the To date." : eventsPage.hasAnyEvents ? "No events match these filters." : "No events are recorded yet."}
         href={(page) => reportHref(path, { ...browse, page })}>
         <ul className="report-directory" role="list">
           {result.rows.map((item) => (

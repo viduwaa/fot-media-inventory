@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
+import { calendarYear } from "../identity/passwords.ts";
 import { query } from "./client.ts";
 import { asOffice, type Person } from "./types.ts";
 
 export const SESSION_COOKIE = "fot-session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
+
+export type SessionPerson = Person & { isCurrentHead: boolean };
 
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -22,9 +25,10 @@ export async function createSession(personId: string): Promise<string> {
   return token;
 }
 
-export async function personBySessionToken(token: string): Promise<Person | undefined> {
+export async function personBySessionToken(token: string): Promise<SessionPerson | undefined> {
   if (!token) return undefined;
   const tokenHash = hashToken(token);
+  const currentYear = calendarYear(new Date());
   const res = await query<{
     id: string;
     display_name: string;
@@ -32,6 +36,7 @@ export async function personBySessionToken(token: string): Promise<Person | unde
     email: string | null;
     office: string;
     password_hash: string | null;
+    is_current_head: boolean;
   }>(
     `
       select
@@ -40,7 +45,14 @@ export async function personBySessionToken(token: string): Promise<Person | unde
         p.registration_number,
         p.email,
         a.office,
-        a.password_hash
+        a.password_hash,
+        exists (
+          select 1
+          from fot_inventory.memberships m
+          where m.person_id = p.id
+            and m.role = 'head'
+            and m.year = $2
+        ) as is_current_head
       from fot_inventory.sessions s
       join fot_inventory.people p on p.id = s.person_id
       join fot_inventory.accounts a on a.person_id = p.id
@@ -48,7 +60,7 @@ export async function personBySessionToken(token: string): Promise<Person | unde
         and s.expires_at > now()
       limit 1
     `,
-    [tokenHash],
+    [tokenHash, currentYear],
   );
   const row = res.rows[0];
   if (!row) return undefined;
@@ -61,6 +73,7 @@ export async function personBySessionToken(token: string): Promise<Person | unde
     registrationNumber: row.registration_number ?? "",
     email: row.email,
     passwordHash: row.password_hash,
+    isCurrentHead: Boolean(row.is_current_head),
   };
 }
 

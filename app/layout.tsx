@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans } from "next/font/google";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { canAddMembers, deskActions } from "../modules/db/identity.ts";
-import { can } from "../modules/identity/permissions.ts";
+import { deskActions } from "../modules/db/identity.ts";
+import { can, mayAddMember } from "../modules/identity/permissions.ts";
 import { signOut } from "./desk.ts";
 import { RoomLocation, RoomNav, RoomPasswordLink } from "./nav.tsx";
 import { RoomIcon } from "./room-icon.tsx";
@@ -41,7 +41,9 @@ export default async function RootLayout({
   const jar = await cookies();
   const person = await currentPerson();
   const actions = deskActions(person?.office ?? null);
-  const canMembers = person ? await canAddMembers(person) : false;
+  const canMembers = person
+    ? mayAddMember(person.office, person.id, person.isCurrentHead ? person.id : null)
+    : false;
   const theme = resolveTheme(jar.get(THEME_COOKIE)?.value);
   const accent = resolveAccent(jar.get(ACCENT_COOKIE)?.value);
 

@@ -24,16 +24,148 @@ type UnitRow = {
   manufacturer_serial: string | null;
 };
 
+function escapeLikeTerm(term: string): string {
+  return term.replace(/[\\%_]/g, "\\$&");
+}
+
 function mapUnit(row: UnitRow): Unit {
   return {
     id: row.id,
     sticker: row.sticker,
     name: row.short_name,
-    description: row.description,
+    description: row.description ?? "",
     category: row.category_name ?? "Uncategorized",
     availability: row.availability,
     condition: row.condition,
     manufacturerSerial: row.manufacturer_serial,
+  };
+}
+
+/** Fetches categories and one filtered, paginated page of inventory units in a single SQL query. */
+export async function listInventoryPage(input: {
+  q: string;
+  category: string;
+  condition: string;
+  availability: string;
+  page: number;
+  pageSize?: number;
+}): Promise<{
+  rows: Unit[];
+  total: number;
+  page: number;
+  pageCount: number;
+  categories: string[];
+}> {
+  const pageSize = input.pageSize ?? 25;
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.category) {
+    params.push(input.category);
+    conditions.push(`coalesce(c.name, 'Uncategorized') = $${params.length}`);
+  }
+  if (input.condition) {
+    params.push(input.condition);
+    conditions.push(`u.condition = $${params.length}`);
+  }
+  if (input.availability) {
+    params.push(input.availability);
+    conditions.push(`u.availability = $${params.length}`);
+  }
+  for (const term of input.q.trim().split(/\s+/).filter(Boolean)) {
+    params.push(`%${escapeLikeTerm(term)}%`);
+    conditions.push(
+      `(u.sticker || ' ' || u.short_name || ' ' || coalesce(c.name, 'Uncategorized') || ' ' || coalesce(u.manufacturer_serial, '')) ilike $${params.length} escape '\\'`,
+    );
+  }
+
+  const whereSql = conditions.length > 0 ? `where ${conditions.join(" and ")}` : "";
+  const requestedPage = Math.max(1, Math.trunc(input.page) || 1);
+  const offset = (requestedPage - 1) * pageSize;
+  const limitIndex = params.length + 1;
+  const offsetIndex = params.length + 2;
+
+  const res = await query<{
+    categories: string[] | null;
+    total: number;
+    rows: UnitRow[] | null;
+  }>(
+    `
+      with filtered as (
+        select
+          u.id,
+          u.sticker,
+          u.short_name,
+          ''::text as description,
+          c.name as category_name,
+          u.availability,
+          u.condition,
+          u.manufacturer_serial
+        from fot_inventory.units u
+        left join fot_inventory.categories c on c.id = u.category_id
+        ${whereSql}
+      )
+      select
+        coalesce((select array_agg(name order by name asc) from fot_inventory.categories), '{}') as categories,
+        (select count(*)::int from filtered) as total,
+        coalesce(
+          (
+            select json_agg(row_to_json(p))
+            from (
+              select *
+              from filtered
+              order by length(sticker) asc, sticker asc
+              limit $${limitIndex} offset $${offsetIndex}
+            ) p
+          ),
+          '[]'::json
+        ) as rows
+    `,
+    [...params, pageSize, offset],
+  );
+
+  const meta = res.rows[0];
+  const categories = meta?.categories ?? [];
+  const total = Number(meta?.total ?? 0);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const clampedPage = Math.min(requestedPage, pageCount);
+
+  if (total > 0 && requestedPage > pageCount) {
+    const clampedOffset = (clampedPage - 1) * pageSize;
+    const retry = await query<UnitRow>(
+      `
+        select
+          u.id,
+          u.sticker,
+          u.short_name,
+          ''::text as description,
+          c.name as category_name,
+          u.availability,
+          u.condition,
+          u.manufacturer_serial
+        from fot_inventory.units u
+        left join fot_inventory.categories c on c.id = u.category_id
+        ${whereSql}
+        order by length(u.sticker) asc, u.sticker asc
+        limit $${limitIndex} offset $${offsetIndex}
+      `,
+      [...params, pageSize, clampedOffset],
+    );
+    return {
+      rows: retry.rows.map(mapUnit),
+      total,
+      page: clampedPage,
+      pageCount,
+      categories,
+    };
+  }
+
+  return {
+    rows: (meta?.rows ?? []).map(mapUnit),
+    total,
+    page: clampedPage,
+    pageCount,
+    categories,
   };
 }
 

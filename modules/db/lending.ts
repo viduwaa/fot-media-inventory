@@ -28,15 +28,26 @@ type EventRow = {
   id: string;
   slug: string | null;
   name: string;
-  starts_at: Date | null;
+  starts_at: Date | string | null;
 };
+
+function toIso(value: Date | string | null): string {
+  if (!value) return "";
+  if (value instanceof Date) return value.toISOString();
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+}
+
+function escapeLikeTerm(term: string): string {
+  return term.replace(/[\\%_]/g, "\\$&");
+}
 
 function mapEvent(row: EventRow): DeskEvent {
   return {
     id: row.slug ?? row.id,
     uuid: row.id,
     name: row.name,
-    startsAt: row.starts_at ? row.starts_at.toISOString() : "",
+    startsAt: toIso(row.starts_at),
   };
 }
 
@@ -47,6 +58,154 @@ export async function listEvents(): Promise<DeskEvent[]> {
     order by starts_at desc nulls last, name asc
   `);
   return res.rows.map(mapEvent);
+}
+
+/** Fetches the board's units-out count, current-month event count, and top 3 recent events in one query. */
+export async function getBoardSummary(): Promise<{
+  unitsOut: number;
+  monthEventCount: number;
+  recentEvents: DeskEvent[];
+}> {
+  const res = await query<{
+    units_out: number;
+    month_event_count: number;
+    recent_events: EventRow[] | null;
+  }>(`
+    select
+      (select count(*)::int from fot_inventory.units where availability = 'out') as units_out,
+      (
+        select count(*)::int
+        from fot_inventory.events
+        where starts_at is not null
+          and to_char(starts_at at time zone 'Asia/Colombo', 'YYYY-MM')
+              = to_char(now() at time zone 'Asia/Colombo', 'YYYY-MM')
+      ) as month_event_count,
+      coalesce(
+        (
+          select json_agg(row_to_json(ev))
+          from (
+            select id, slug, name, starts_at
+            from fot_inventory.events
+            where starts_at is not null
+            order by starts_at desc, name asc
+            limit 3
+          ) ev
+        ),
+        '[]'::json
+      ) as recent_events
+  `);
+  const row = res.rows[0];
+  return {
+    unitsOut: Number(row?.units_out ?? 0),
+    monthEventCount: Number(row?.month_event_count ?? 0),
+    recentEvents: (row?.recent_events ?? []).map(mapEvent),
+  };
+}
+
+/** Fetches a single filtered, paginated page of events directly in SQL. */
+export async function listEventsPage(input: {
+  q: string;
+  from: string;
+  to: string;
+  page: number;
+  pageSize?: number;
+}): Promise<{
+  rows: DeskEvent[];
+  total: number;
+  hasAnyEvents: boolean;
+  page: number;
+  pageCount: number;
+}> {
+  const pageSize = input.pageSize ?? 20;
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  for (const term of input.q.trim().split(/\s+/).filter(Boolean)) {
+    params.push(`%${escapeLikeTerm(term)}%`);
+    conditions.push(`name ilike $${params.length} escape '\\'`);
+  }
+  if (input.from) {
+    params.push(input.from);
+    conditions.push(
+      `starts_at is not null and (starts_at at time zone 'Asia/Colombo')::date >= $${params.length}::date`,
+    );
+  }
+  if (input.to) {
+    params.push(input.to);
+    conditions.push(
+      `starts_at is not null and (starts_at at time zone 'Asia/Colombo')::date <= $${params.length}::date`,
+    );
+  }
+
+  const whereSql = conditions.length > 0 ? `where ${conditions.join(" and ")}` : "";
+  const requestedPage = Math.max(1, Math.trunc(input.page) || 1);
+  const offset = (requestedPage - 1) * pageSize;
+  const limitIndex = params.length + 1;
+  const offsetIndex = params.length + 2;
+
+  const res = await query<{
+    has_any_events: boolean;
+    total: number;
+    rows: EventRow[] | null;
+  }>(
+    `
+      with filtered as (
+        select id, slug, name, starts_at
+        from fot_inventory.events
+        ${whereSql}
+      )
+      select
+        exists (select 1 from fot_inventory.events) as has_any_events,
+        (select count(*)::int from filtered) as total,
+        coalesce(
+          (
+            select json_agg(row_to_json(p))
+            from (
+              select id, slug, name, starts_at
+              from filtered
+              order by starts_at desc nulls last, name asc, coalesce(slug, id::text) asc
+              limit $${limitIndex} offset $${offsetIndex}
+            ) p
+          ),
+          '[]'::json
+        ) as rows
+    `,
+    [...params, pageSize, offset],
+  );
+
+  const meta = res.rows[0];
+  const total = Number(meta?.total ?? 0);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const clampedPage = Math.min(requestedPage, pageCount);
+
+  if (total > 0 && requestedPage > pageCount) {
+    const clampedOffset = (clampedPage - 1) * pageSize;
+    const retry = await query<EventRow>(
+      `
+        select id, slug, name, starts_at
+        from fot_inventory.events
+        ${whereSql}
+        order by starts_at desc nulls last, name asc, coalesce(slug, id::text) asc
+        limit $${limitIndex} offset $${offsetIndex}
+      `,
+      [...params, pageSize, clampedOffset],
+    );
+    return {
+      rows: retry.rows.map(mapEvent),
+      total,
+      hasAnyEvents: Boolean(meta?.has_any_events),
+      page: clampedPage,
+      pageCount,
+    };
+  }
+
+  return {
+    rows: (meta?.rows ?? []).map(mapEvent),
+    total,
+    hasAnyEvents: Boolean(meta?.has_any_events),
+    page: clampedPage,
+    pageCount,
+  };
 }
 
 export async function eventById(idOrSlug: string): Promise<DeskEvent | undefined> {

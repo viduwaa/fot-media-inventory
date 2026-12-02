@@ -638,4 +638,29 @@ p:has(> a.back) { margin-top: 1rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
   .theme-trigger, .theme-option { transition: none; }
+  .bench-skeleton { animation: none; }
+}
+.bench-loading {
+  display: grid;
+  gap: 1rem;
+  padding-top: .25rem;
+}
+.bench-skeleton {
+  border: 1px solid var(--cage-line);
+  border-radius: var(--cage-radius);
+  background: linear-gradient(
+    90deg,
+    var(--cage-surface) 0%,
+    var(--cage-soft) 50%,
+    var(--cage-surface) 100%
+  );
+  background-size: 200% 100%;
+  animation: bench-shimmer 1.4s var(--ease) infinite;
+}
+.bench-skeleton-title { width: min(16rem, 65%); height: 2.25rem; }
+.bench-skeleton-bar { width: min(26rem, 100%); height: 1.5rem; }
+.bench-skeleton-panel { width: 100%; height: 7.5rem; }
+@keyframes bench-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }

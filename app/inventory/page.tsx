@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { deskActions } from "../../modules/db/identity.ts";
-import { listCategories, listUnits } from "../../modules/db/inventory.ts";
+import { listInventoryPage } from "../../modules/db/inventory.ts";
 import { RoomIcon } from "../room-icon.tsx";
 import { personAtDesk } from "../session.ts";
 import { conditionInWords } from "../words.ts";
@@ -14,7 +14,6 @@ import "./inventory.css";
 export const metadata = { title: "Inventory" };
 
 const pageSize = 25;
-const stickerOrder = new Intl.Collator("en", { numeric: true });
 
 function InventoryPagination({ query, pageCount }: { query: InventoryQuery; pageCount: number }) {
   const { page } = query;
@@ -56,22 +55,22 @@ export default async function InventoryPage({
   const canEdit = deskActions(person.office).editInventory;
   const query = readInventoryQuery(await searchParams);
   const { q, category, condition, availability } = query;
-  const [categoryOptions, units] = await Promise.all([listCategories(), listUnits()]);
+  const inventoryPage = await listInventoryPage({
+    q,
+    category,
+    condition,
+    availability,
+    page: query.page,
+    pageSize,
+  });
+  const categoryOptions = [...inventoryPage.categories];
   if (category && !categoryOptions.includes(category)) categoryOptions.push(category);
 
-  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = units.filter((unit) => {
-    if (category && unit.category !== category) return false;
-    if (condition && unit.condition !== condition) return false;
-    if (availability && unit.availability !== availability) return false;
-    const text = [unit.sticker, unit.name, unit.category, unit.manufacturerSerial].join(" ").toLowerCase();
-    return terms.every((term) => text.includes(term));
-  }).sort((first, second) => stickerOrder.compare(first.sticker, second.sticker));
-  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-  const page = Math.min(query.page, pageCount);
+  const pageCount = inventoryPage.pageCount;
+  const page = inventoryPage.page;
   const current = { ...query, page };
   const offset = (page - 1) * pageSize;
-  const visibleUnits = matches.slice(offset, offset + pageSize);
+  const visibleUnits = inventoryPage.rows;
   const applied = [
     { key: "q", field: "Search", label: q },
     { key: "category", field: "Category", label: category },
@@ -79,9 +78,9 @@ export default async function InventoryPage({
     { key: "availability", field: "Availability", label: availability ? availabilityLabels[availability] : "" },
   ] as const;
   const active = applied.filter(({ label }) => label);
-  const range = visibleUnits.length && matches.length > pageSize
-    ? `${offset + 1}–${offset + visibleUnits.length} of ${matches.length} units`
-    : `${matches.length} ${matches.length === 1 ? "unit" : "units"}`;
+  const range = visibleUnits.length && inventoryPage.total > pageSize
+    ? `${offset + 1}–${offset + visibleUnits.length} of ${inventoryPage.total} units`
+    : `${inventoryPage.total} ${inventoryPage.total === 1 ? "unit" : "units"}`;
 
   return (
     <div className="inventory-desk">

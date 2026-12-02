@@ -1,8 +1,7 @@
 import type { ComponentProps } from "react";
 import Link from "next/link";
 import { deskActions } from "../../modules/db/identity.ts";
-import { listUnits } from "../../modules/db/inventory.ts";
-import { canCheckSlip, listEvents, listOpenSlips } from "../../modules/db/lending.ts";
+import { canCheckSlip, getBoardSummary, listOpenSlips } from "../../modules/db/lending.ts";
 import type { DeskEvent } from "../../modules/db/types.ts";
 import { can } from "../../modules/identity/permissions.ts";
 import { RoomIcon } from "../room-icon.tsx";
@@ -17,11 +16,6 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Colombo",
   day: "numeric",
   month: "short",
-  year: "numeric",
-});
-const monthKey = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Colombo",
-  month: "numeric",
   year: "numeric",
 });
 const calendarDay = new Intl.DateTimeFormat("en-GB", {
@@ -98,21 +92,15 @@ export default async function BoardPage() {
   const person = await personAtDesk();
   const actions = deskActions(person.office);
   const canReceive = person.office !== null && can(person.office, "receive");
-  const [units, events, slipsOpen] = await Promise.all([
-    listUnits(),
-    listEvents(),
+  const [summary, slipsOpen] = await Promise.all([
+    getBoardSummary(),
     listOpenSlips(),
   ]);
 
   const now = new Date();
   const today = dateFormat.format(now);
-  const thisMonth = monthKey.format(now);
-  const unitsOut = units.filter((unit) => unit.availability === "out").length;
-  const datedEvents = events
-    .map((event) => ({ event, time: Date.parse(event.startsAt) }))
-    .filter(({ time }) => Number.isFinite(time))
-    .sort((first, second) => second.time - first.time);
-  const monthCount = datedEvents.filter(({ time }) => monthKey.format(time) === thisMonth).length;
+  const unitsOut = summary.unitsOut;
+  const monthCount = summary.monthEventCount;
 
   return (
     <div className="equipment-board">
@@ -193,7 +181,7 @@ export default async function BoardPage() {
             )}
           </section>
           <aside className="cage-side" aria-label="Recent events">
-            <RecentEvents recent={datedEvents.slice(0, 3).map(({ event }) => event)} />
+            <RecentEvents recent={summary.recentEvents} />
           </aside>
         </div>
       </div>
